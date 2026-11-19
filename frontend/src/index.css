@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+body {
+  font-family: 'Vazirmatn', system-ui, sans-serif;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+}
