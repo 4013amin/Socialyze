@@ -112,29 +112,29 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
         for idx, post in enumerate(profile.get_posts()):
             if idx >= max_posts:
                 break
-            try:
-                if post.typename == "GraphSidecar":
-                    post_type = "carousel"
-                elif post.is_video or post.typename == "GraphVideo":
-                    post_type = "reel"
-                else:
-                    post_type = "image"
+            if post.typename == "GraphSidecar":
+                post_type = "carousel"
+            elif post.is_video or post.typename == "GraphVideo":
+                post_type = "reel"
+            else:
+                post_type = "image"
 
-                caption = _normalize_utf8_text(post.caption or "")
-                posts_data.append({
-                    "shortcode": post.shortcode,
-                    "type": post_type,
-                    "likes": max(0, int(post.likes or 0)),
-                    "comments": max(0, int(post.comments or 0)),
-                    "caption": caption,
-                    "hashtags": _extract_hashtags(caption),
-                    "timestamp": post.date_utc.isoformat(),
-                })
-            except Exception:
-                continue
-    except Exception:
-        # Profile information is still useful even if recent post metadata is restricted.
-        pass
+            caption = _normalize_utf8_text(post.caption or "")
+            posts_data.append({
+                "shortcode": post.shortcode,
+                "type": post_type,
+                "likes": max(0, int(post.likes or 0)),
+                "comments": max(0, int(post.comments or 0)),
+                "caption": caption,
+                "hashtags": _extract_hashtags(caption),
+                "timestamp": post.date_utc.isoformat(),
+            })
+    except Exception as exc:
+        if int(profile.mediacount or 0) > 0:
+            raise CollectorError(
+                f"اطلاعات پروفایل @{username} دریافت شد، اما اطلاعات پست‌ها به دلیل محدودیت اینستاگرام کامل نیست؛ "
+                "برای جلوگیری از گزارش نادرست، تحلیل انجام نشد. کمی بعد دوباره تلاش کنید."
+            ) from exc
 
     return {
         "username": profile.username.lower(),
@@ -155,7 +155,7 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
     معماری ۳ لایه برای جمع‌آوری دیتای پیج:
     1) بررسی کش دیتابیس (کمتر از ۲۴ ساعت)
     2) دریافت زنده با Instaloader
-    3) استفاده از دیتای پشتیبان (Demo Snapshot) برای پیج‌های نمونه در صورت محدودیت اینستاگرام
+    3) استفاده از دیتای نمایشی فقط برای نام‌های نمونهٔ مشخص
     """
     username = extract_username(raw_target)
 
@@ -166,6 +166,13 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
         and not force_refresh
         and existing_page.posts_snapshot
         and existing_page.last_fetched_at >= timezone.now() - timedelta(hours=24)
+        and (
+            existing_page.data_source == "live"
+            or (
+                existing_page.data_source == "demo_snapshot"
+                and username in SAMPLE_SNAPSHOTS
+            )
+        )
     ):
         return existing_page
 
@@ -175,23 +182,22 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
         fetched_data = _fetch_live_with_instaloader(username, max_posts=12)
     except CollectorError:
         raise
-    except Exception:
-        fetched_data = None
+    except Exception as exc:
+        live_error = exc
+    else:
+        live_error = None
 
-    # لایه ۳: استفاده از Snapshot در صورت خطای ارتباط/محدودیت اینستاگرام
+    # Never attach another account's sample data to an arbitrary username.
     if fetched_data is None:
         if username in SAMPLE_SNAPSHOTS:
             snap = SAMPLE_SNAPSHOTS[username]
             fetched_data = {**snap, "data_source": "demo_snapshot"}
         else:
-            base_snapshot = next(iter(SAMPLE_SNAPSHOTS.values()))
-            fetched_data = {
-                **base_snapshot,
-                "username": username,
-                "full_name": f"@{username}",
-                "bio": "دادهٔ نمایشی برای تست رابط تحلیل؛ اتصال زنده اینستاگرام در این لحظه محدود است.",
-                "data_source": "demo_snapshot",
-            }
+            raise CollectorError(
+                f"دریافت اطلاعات واقعی @{username} از اینستاگرام ممکن نشد؛ "
+                "برای جلوگیری از نمایش آمار پیج دیگر، دادهٔ نمونه جایگزین نشد. "
+                "دسترسی یا سشن ورود Instaloader را بررسی کنید و کمی بعد دوباره تلاش کنید."
+            ) from live_error
 
     # ذخیره یا بروزرسانی در دیتابیس
     page, _ = InstagramPage.objects.update_or_create(
