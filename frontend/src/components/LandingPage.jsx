@@ -1,88 +1,104 @@
 import { useState } from 'react'
-import { ArrowLeft, Bot, Check, Lightbulb, LockKeyhole, Sparkles } from 'lucide-react'
+import { ArrowRight, Bot, LockKeyhole, Lightbulb, Sparkles } from 'lucide-react'
+import { Input } from './ui/Input'
+import { Card } from './ui/Card'
 
 const samples = ['@digikala', '@tech_iran', '@coffee_art']
 
-export default function LandingPage({ onAnalyze, error, initialTarget = '' }) {
+export default function LandingPage({ onAnalyze, error: errorProp, initialTarget = '' }) {
   const [target, setTarget] = useState(initialTarget)
   const [simulateFallback, setSimulateFallback] = useState(false)
   const [forceRefresh, setForceRefresh] = useState(false)
+  const [error, setError] = useState(errorProp || '')
 
   function submit(event) {
     event.preventDefault()
-    if (target.trim()) onAnalyze({ target: target.trim(), simulateFallback, forceRefresh })
+    if (!target.trim()) return
+    setError('')
+    onAnalyze({ target: target.trim(), simulateFallback, forceRefresh })
   }
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-20 pt-12 sm:px-6 sm:pt-20 lg:px-8">
       <section className="relative mx-auto max-w-4xl text-center">
-        <div className="pointer-events-none absolute -top-14 left-1/2 -z-10 h-64 w-[min(90vw,48rem)] -translate-x-1/2 rounded-full bg-gradient-to-r from-purple-100/70 via-pink-100/70 to-orange-100/70 blur-3xl" />
-        <span className="inline-flex items-center gap-2 rounded-full border border-purple-100 bg-white px-4 py-2 text-sm font-bold text-purple-700 shadow-sm">
-          <Sparkles size={16} /> تحلیل هوشمند اینستاگرام
+        <span className="inline-flex items-center gap-2 rounded-full border border-[#0f172a]/10 bg-[#0f172a]/5 px-4 py-2 text-xs font-bold tracking-wider uppercase text-slate-600 shadow-sm">
+          <Sparkles size={14} /> تحلیل هوشمند اینستاگرام
         </span>
-        <h1 className="mt-7 text-4xl font-black leading-[1.35] tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
-          رشد پیجت رو
-          <span className="block bg-gradient-to-l from-purple-600 via-pink-500 to-orange-500 bg-clip-text text-transparent">هوشمندانه تحلیل کن</span>
+        <h1 className="mt-6 text-4xl font-black leading-[1.25] tracking-tight text-[#0f172a] sm:text-5xl lg:text-6xl">
+          تحلیل پیج اینستاگرام
+          <span className="block text-[#b45309]">هوشمندانه وعمیق</span>
         </h1>
-        <p className="mx-auto mt-5 max-w-2xl text-base leading-8 text-slate-600 sm:text-lg">
-          با تحلیل هوش مصنوعی، عملکرد محتوا و فرصت‌های رشد پیجت رو بشناس. اگر AI در دسترس نباشه، موتور داخلی به‌صورت خودکار تحلیل رو ادامه می‌ده.
+        <p className="mx-auto mt-5 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">
+          با تحلیل هوش مصنوعی، عملکرد محتوا و فرصت‌های رشد پیجت رو بشناس. اگر AI در دسترس نباشد، موتور داخلی به‌صورت خودکار تحلیل را ادامه می‌دهد.
         </p>
 
-        <form onSubmit={submit} className="mx-auto mt-9 max-w-3xl rounded-3xl border border-slate-200 bg-white p-2.5 shadow-xl shadow-slate-200/60 sm:flex sm:items-center">
-          <input
+        <form onSubmit={submit} className="mx-auto mt-10 max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-sm sm:flex sm:items-center">
+          <Input
+            id="analyze-target"
             dir="ltr"
             value={target}
             onChange={(event) => setTarget(event.target.value)}
-            placeholder="لینک پیج یا نام کاربری مثل @username"
+            placeholder="لینک پیج یا نام کاربری مثل @digikala"
             aria-label="لینک پیج یا نام کاربری"
-            className="h-14 min-w-0 flex-1 rounded-2xl bg-transparent px-4 text-left text-base text-slate-800 outline-none placeholder:text-right placeholder:text-slate-400"
+            className="h-11 min-w-0 flex-1 rounded-l-none bg-transparent px-4 text-left text-base text-slate-800 outline-none placeholder:text-slate-400"
           />
-          <button type="submit" disabled={!target.trim()} className="mt-2 inline-flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-purple-600 via-pink-500 to-orange-500 px-6 font-extrabold text-white shadow-lg shadow-pink-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-0 sm:w-auto">
-            شروع تحلیل پیج <ArrowLeft size={18} />
+          <button
+            type="submit"
+            disabled={!target.trim()}
+            className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-r-none bg-[#0f172a] px-6 font-extrabold text-white shadow-sm hover:bg-slate-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:mt-0 sm:w-auto sm:rounded-r-lg"
+          >
+            شروع تحلیل <ArrowRight size={18} />
           </button>
         </form>
 
-        <div className="mx-auto mt-4 flex max-w-3xl flex-col items-start gap-3 rounded-2xl bg-white/80 p-4 text-right sm:flex-row sm:items-center sm:justify-center sm:gap-8">
-          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-600">
-            <input type="checkbox" checked={simulateFallback} onChange={(event) => setSimulateFallback(event.target.checked)} className="h-4 w-4 accent-purple-600" />
+        <div className="mx-auto mt-6 flex max-w-3xl flex-col items-start gap-3 rounded-xl bg-[#f8fafc]/60 p-4 sm:flex-row sm:items-center sm:justify-center sm:gap-6">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+            <input type="checkbox" checked={simulateFallback} onChange={(event) => setSimulateFallback(event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-[#0f172a] focus:ring-[#0f172a]" />
             شبیه‌سازی اتمام توکن AI (تست موتور داخلی)
           </label>
-          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-600">
-            <input type="checkbox" checked={forceRefresh} onChange={(event) => setForceRefresh(event.target.checked)} className="h-4 w-4 accent-purple-600" />
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+            <input type="checkbox" checked={forceRefresh} onChange={(event) => setForceRefresh(event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-[#0f172a] focus:ring-[#0f172a]" />
             تحلیل مجدد بدون استفاده از کش
           </label>
         </div>
 
         {error && (
-          <div role="alert" className="mx-auto mt-5 max-w-3xl rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-right text-sm font-medium leading-7 text-red-700">
+          <div role="alert" className="mx-auto mt-6 max-w-3xl rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-right text-sm font-medium leading-7 text-red-700">
             {error}
           </div>
         )}
 
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5 text-sm">
-          <span className="text-slate-500">برای شروع امتحان کن:</span>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2 text-sm">
+          <span className="text-slate-500">نمونه‌های امتحانی:</span>
           {samples.map((sample) => (
-            <button type="button" key={sample} onClick={() => setTarget(sample)} className="rounded-full border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 transition hover:border-purple-200 hover:text-purple-700">
+            <button
+              type="button"
+              key={sample}
+              onClick={() => setTarget(sample)}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 shadow-sm:hover:border-slate-300:hover:bg-slate-50 transition-colors"
+            >
               {sample}
             </button>
           ))}
         </div>
       </section>
 
-      <section className="mt-20 grid gap-5 md:grid-cols-3">
+      <section className="mt-16 grid gap-6 md:grid-cols-3">
         {[
           { icon: Bot, title: 'تحلیلگر هوشمند AI', text: 'تحلیل دقیق محتوا، نرخ تعامل و روند عملکرد پیج با کمک هوش مصنوعی.' },
-          { icon: LockKeyhole, title: 'موتور پشتیبان بدون توکن', text: 'در صورت در دسترس نبودن AI، تحلیل به‌طور خودکار با موتور داخلی ادامه پیدا می‌کند.' },
+          { icon: LockKeyhole, title: 'موتور پشتیبان بدون توکن', text: 'در صورت در دسترس نبودن AI، تحلیل به‌صورت خودکار با موتور داخلی ادامه پیدا می‌کند.' },
           { icon: Lightbulb, title: 'پیشنهاد تولید محتوا', text: 'ایده‌های آماده و زمان مناسب انتشار برای قدم بعدی رشد پیجت.' },
         ].map(({ icon: Icon, title, text }) => (
-          <article key={title} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-purple-100 to-pink-100 text-purple-700"><Icon size={22} /></span>
-            <h2 className="mt-5 text-lg font-extrabold text-slate-900">{title}</h2>
+          <Card key={title} className="p-6 hover:shadow-md transition-shadow">
+            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#0f172a]/5 text-[#0f172a]"><Icon size={20} /></span>
+            <h2 className="mt-5 text-lg font-extrabold text-[#0f172a]">{title}</h2>
             <p className="mt-2 leading-7 text-slate-600">{text}</p>
-          </article>
+          </Card>
         ))}
       </section>
-      <p className="mt-10 flex items-center justify-center gap-2 text-center text-xs text-slate-400"><Check size={14} /> بدون نیاز به رمز عبور · تحلیل امن و سریع</p>
+      <p className="mt-12 flex items-center justify-center gap-2 text-center text-xs text-slate-400">
+        <span className="h-3 w-3 rounded-full bg-slate-400" /> بدون نیاز به رمز عبور · تحلیل امن و سریع
+      </p>
     </main>
   )
 }

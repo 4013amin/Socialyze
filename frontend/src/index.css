@@ -1,14 +1,93 @@
 @import "tailwindcss";
 
-body {
-  font-family: 'Vazirmatn', system-ui, sans-serif;
+/*
+  Socialyze — Design Tokens (Visual Identity)
+  ------------------------------------------------
+  Modern Analytics SaaS + Minimal Dashboard + Editorial Data Visualization.
+  Neutral, professional palette. No cliché AI gradients, no heavy shadows,
+  no over-rounded cards. All colors managed here as CSS variables / theme tokens.
+*/
+
+@theme {
+  /* Brand colors */
+  --color-primary: #0f172a;        /* deep slate — trust, professionalism */
+  --color-primary-foreground: #ffffff;
+
+  /* Backgrounds */
+  --color-background: #f8fafc;     /* slate-50 — page background */
+  --color-surface: #ffffff;        /* white — cards, panels */
+
+  /* Text */
+  --color-text: #0f172a;           /* slate-900 — primary text */
+  --color-text-muted: #475569;     /* slate-600 — secondary text */
+  --color-text-faint: #94a3b8;     /* slate-400 — helper/caption text */
+
+  /* Borders & dividers */
+  --color-border: #e2e8f0;         /* slate-200 */
+  --color-border-muted: #cbd5e1;   /* slate-300 */
+
+  /* Semantic status colors */
+  --color-success: #15803d;        /* green-700 */
+  --color-success-foreground: #ffffff;
+  --color-warning: #b45309;        /* amber-700 */
+  --color-warning-foreground: #ffffff;
+  --color-error: #b91c1c;          /* red-600 */
+  --color-error-foreground: #ffffff;
+  --color-info: #1d4ed8;           /* blue-600 */
+  --color-info-foreground: #ffffff;
+
+  /* Typography */
+  --font-sans: 'Vazirmatn', system-ui, sans-serif;
+
+  /* Border radius */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.06);
+
+  /* Transitions */
+  --transition-default: 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+body {
+  font-family: var(--font-sans);
+  color: var(--color-text);
+  background-color: var(--color-background);
+  line-height: 1.6;
+  margin: 0;
+}
+
+/* Base typography scale for Persian (Vazirmatn) */
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+h1 { font-size: 2rem; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1.25rem; }
+
+/* Ensure numbers and mixed Persian/English stay readable */
+[dir="ltr"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus-visible polish for keyboard navigation */
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Print adjustments */
 @media print {
-  .no-print {
-    display: none !important;
-  }
-  body {
-    background: #fff !important;
-  }
+  .no-print { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .shadow-md, .shadow-lg { box-shadow: none !important; }
 }

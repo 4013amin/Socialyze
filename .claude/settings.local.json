@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(cat)",
+      "Read(//tmp/**)",
+      "Bash(npx vite *)",
+      "Bash(pkill -f \"vite preview\")"
+    ]
+  }
+}

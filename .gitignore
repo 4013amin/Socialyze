@@ -1,0 +1,21 @@
+# Dependencies
+myenv/
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Django
+backend/db.sqlite3
+backend/.env
+backend/insta_session*
+
+# Frontend
+frontend/dist/
+frontend/.env*
+
+# Env example files are allowed
+!.env.example
+!backend/.env.example

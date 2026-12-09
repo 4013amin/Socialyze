@@ -1,0 +1,1 @@
+- [project-socialyze-redesign](memory/project-socialyze-redesign.md) — UI/UX redesign of Socialyze (React frontend, Django backend). Backend/API untouched.

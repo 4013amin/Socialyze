@@ -1,8 +1,12 @@
 import os
 import re
+import time
 from pathlib import Path
-from datetime import timedelta
+from datetime import timedelta, datetime
+from datetime import timezone as dt_timezone
 from urllib.parse import urlparse
+
+import requests
 from django.utils import timezone
 import instaloader
 from django.conf import settings
@@ -62,6 +66,133 @@ def _normalize_utf8_text(value: str) -> str:
     return text
 
 
+def _session_cookies() -> dict:
+    """کوکی‌های لازم برای API وب اینستاگرام از روی env"""
+    sessionid = os.environ.get("INSTAGRAM_SESSIONID", "").strip()
+    if not sessionid:
+        return {}
+    ds_user_id = os.environ.get("INSTAGRAM_DS_USER_ID", "").strip()
+    if not ds_user_id and "%3A" in sessionid:
+        ds_user_id = sessionid.split("%3A", 1)[0]
+    cookies = {"sessionid": sessionid}
+    if ds_user_id:
+        cookies["ds_user_id"] = ds_user_id
+    csrftoken = os.environ.get("INSTAGRAM_CSRFTOKEN", "").strip()
+    if csrftoken:
+        cookies["csrftoken"] = csrftoken
+    return cookies
+
+
+def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
+    """
+    دریافت پروفایل + پست‌های اخیر از endpoint داخلی وب اینستاگرام.
+    یک request واحد، سریع‌تر و پایدارتر از Instaloader است.
+    """
+    cookies = _session_cookies()
+    headers = {
+        "X-IG-App-ID": "936619743392459",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": f"https://www.instagram.com/{username}/",
+        "X-Requested-With": "XMLHttpRequest",
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+    }
+
+    last_status = None
+    for attempt in range(3):
+        try:
+            resp = requests.get(
+                "https://www.instagram.com/api/v1/users/web_profile_info/",
+                params={"username": username},
+                headers=headers,
+                cookies=cookies,
+                timeout=15,
+            )
+        except requests.RequestException as exc:
+            raise CollectorError(f"خطا در اتصال به اینستاگرام: {exc}") from exc
+
+        last_status = resp.status_code
+        if resp.status_code == 200:
+            break
+        if resp.status_code == 429 and attempt < 2:
+            time.sleep(5 * (attempt + 1))
+            continue
+        if resp.status_code == 404:
+            raise CollectorError(f"پیج @{username} پیدا نشد.")
+        raise CollectorError(
+            f"اینستاگرام به درخواست ما پاسخ نداد (کد {resp.status_code}). "
+            "ممکن است موقتاً rate limit شده باشد؛ چند دقیقه بعد دوباره تلاش کنید."
+        )
+    else:
+        raise CollectorError(
+            "اینستاگرام موقتاً درخواست‌ها را محدود کرده است (Rate Limit). "
+            "چند دقیقه صبر کنید و دوباره تلاش کنید."
+        )
+
+    try:
+        user = resp.json()["data"]["user"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise CollectorError("پاسخ اینستاگرام نامعتبر بود؛ دوباره تلاش کنید.") from exc
+
+    if not user:
+        raise CollectorError(f"پیج @{username} پیدا نشد.")
+    if user.get("is_private"):
+        raise CollectorError(f"پیج @{username} خصوصی (Private) است و امکان تحلیل آن وجود ندارد.")
+
+    media_edge = user.get("edge_owner_to_timeline_media") or {}
+    edges = (media_edge.get("edges") or [])[:max_posts]
+
+    posts_data = []
+    for edge in edges:
+        node = edge.get("node") or {}
+        typename = node.get("__typename", "")
+        if typename == "GraphSidecar":
+            post_type = "carousel"
+        elif typename in ("GraphVideo", "GraphReel") or node.get("is_video"):
+            post_type = "reel"
+        else:
+            post_type = "image"
+
+        caption_text = ""
+        caption_edges = (node.get("edge_media_to_caption") or {}).get("edges") or []
+        if caption_edges:
+            caption_text = caption_edges[0].get("node", {}).get("text", "") or ""
+        caption_text = _normalize_utf8_text(caption_text)
+
+        taken_at = node.get("taken_at_timestamp")
+        timestamp = (
+            datetime.fromtimestamp(int(taken_at), tz=dt_timezone.utc).isoformat()
+            if taken_at
+            else ""
+        )
+
+        posts_data.append({
+            "shortcode": node.get("shortcode", ""),
+            "type": post_type,
+            "likes": max(0, int((node.get("edge_liked_by") or {}).get("count") or node.get("edge_media_preview_like", {}).get("count") or 0)),
+            "comments": max(0, int((node.get("edge_media_to_comment") or {}).get("count") or 0)),
+            "caption": caption_text,
+            "hashtags": _extract_hashtags(caption_text),
+            "timestamp": timestamp,
+        })
+
+    return {
+        "username": (user.get("username") or username).lower(),
+        "full_name": _normalize_utf8_text(user.get("full_name") or user.get("username") or username),
+        "bio": _normalize_utf8_text(user.get("biography") or ""),
+        "profile_pic_url": user.get("profile_pic_url_hd") or user.get("profile_pic_url") or "",
+        "followers_count": int((user.get("edge_followed_by") or {}).get("count") or 0),
+        "following_count": int((user.get("edge_follow") or {}).get("count") or 0),
+        "posts_count": int((user.get("edge_owner_to_timeline_media") or {}).get("count") or 0),
+        "is_verified": bool(user.get("is_verified")),
+        "posts": posts_data,
+        "data_source": "live",
+    }
+
+
 def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
     """تلاش برای دریافت دیتای واقعی پیج عمومی با کتابخانه Instaloader"""
     loader = instaloader.Instaloader(
@@ -72,12 +203,11 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
         download_comments=False,
         save_metadata=False,
         quiet=True,
+        request_timeout=15,
     )
-    # جلوگیری از معطلی زیاد اگر اینستاگرام بلاک کند
-    loader.context.request_timeout = 10
 
+    session_username = getattr(settings, "INSTAGRAM_USERNAME", "")
     session_path = getattr(settings, "INSTAGRAM_SESSION_FILE", "")
-    instagram_username = getattr(settings, "INSTAGRAM_USERNAME", "")
     candidates = []
     if session_path:
         candidates.append(session_path)
@@ -85,24 +215,65 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
         os.path.join(settings.BASE_DIR, "insta_session"),
         os.path.join(os.getcwd(), "insta_session"),
     ])
-    if instagram_username:
+    if session_username:
         candidates.extend([
-            os.path.join(settings.BASE_DIR, f"insta_session-{instagram_username}"),
-            os.path.join(os.getcwd(), f"insta_session-{instagram_username}"),
+            os.path.join(settings.BASE_DIR, f"insta_session-{session_username}"),
+            os.path.join(os.getcwd(), f"insta_session-{session_username}"),
         ])
     for directory in dict.fromkeys([str(settings.BASE_DIR), os.getcwd()]):
         candidates.extend(str(path) for path in Path(directory).glob("insta_session*"))
 
+    session_loaded = False
     for candidate in dict.fromkeys(candidates):
         if candidate and os.path.exists(candidate):
-            session_username = instagram_username or os.path.basename(candidate).replace("insta_session-", "")
             try:
-                loader.load_session_from_file(session_username, filename=candidate)
+                loader.load_session_from_file(session_username or os.path.basename(candidate).replace("insta_session-", ""), filename=candidate)
+                session_loaded = True
                 break
             except Exception:
                 continue
 
-    profile = instaloader.Profile.from_username(loader.context, username)
+    # روش ۱: احراز هویت با کوکی sessionid مرورگر (پایدارترین روش، بدون checkpoint)
+    sessionid = os.environ.get("INSTAGRAM_SESSIONID", "").strip()
+    if not session_loaded and sessionid:
+        try:
+            cookie_jar = loader.context._session.cookies
+            cookie_jar.set("sessionid", sessionid, domain=".instagram.com")
+            # در فرمت sessionid اینستاگرام، بخش قبل از %3A همان ds_user_id است
+            ds_user_id = os.environ.get("INSTAGRAM_DS_USER_ID", "").strip()
+            if not ds_user_id and "%3A" in sessionid:
+                ds_user_id = sessionid.split("%3A", 1)[0]
+            if ds_user_id:
+                cookie_jar.set("ds_user_id", ds_user_id, domain=".instagram.com")
+            csrftoken = os.environ.get("INSTAGRAM_CSRFTOKEN", "").strip()
+            if csrftoken:
+                cookie_jar.set("csrftoken", csrftoken, domain=".instagram.com")
+            session_loaded = True
+        except Exception:
+            session_loaded = False
+
+    # روش ۲: لاگین با یوزرنیم/پسورد محیطی
+    instagram_password = os.environ.get("INSTAGRAM_PASSWORD", "").strip()
+    if not session_loaded and session_username and instagram_password:
+        try:
+            loader.login(session_username, instagram_password)
+            session_file = session_path or os.path.join(settings.BASE_DIR, "insta_session")
+            loader.save_session_to_file(session_username, filename=session_file)
+            session_loaded = True
+        except Exception as exc:
+            raise CollectorError(
+                f"ورود به اینستاگرام با یوزرنیم «{session_username}» ناموفق بود "
+                f"({exc}). رمز عبور یا تأیید دو مرحله‌ای را بررسی کنید."
+            ) from exc
+
+    try:
+        profile = instaloader.Profile.from_username(loader.context, username)
+    except instaloader.exceptions.LoginRequiredException as exc:
+        raise CollectorError(
+            "اینستاگرام بدون ورود (Login) اجازه دریافت اطلاعات پیج را نمی‌دهد. "
+            "لطفاً INSTAGRAM_USERNAME و INSTAGRAM_PASSWORD را در متغیرهای محیطی تنظیم کنید "
+            "یا فایل سشن instaloader بسازید."
+        ) from exc
 
     if profile.is_private:
         raise CollectorError(f"پیج @{username} خصوصی (Private) است و امکان تحلیل آن وجود ندارد.")
@@ -176,16 +347,17 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
     ):
         return existing_page
 
-    # لایه ۲: دریافت زنده از اینستاگرام
+    # لایه ۲: دریافت زنده از اینستاگرام (ابتدا API وب، سپس Instaloader به‌عنوان پشتیبان)
     fetched_data = None
+    live_error = None
     try:
-        fetched_data = _fetch_live_with_instaloader(username, max_posts=12)
-    except CollectorError:
-        raise
+        fetched_data = _fetch_via_web_api(username, max_posts=12)
     except Exception as exc:
         live_error = exc
-    else:
-        live_error = None
+        try:
+            fetched_data = _fetch_live_with_instaloader(username, max_posts=12)
+        except Exception as exc2:
+            live_error = exc2
 
     # Never attach another account's sample data to an arbitrary username.
     if fetched_data is None:
