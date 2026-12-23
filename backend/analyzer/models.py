@@ -75,6 +75,7 @@ class InstagramPage(models.Model):
         default="live",
         help_text="live یا demo_snapshot"
     )
+    identity_verified = models.BooleanField(default=False)
     last_fetched_at = models.DateTimeField(auto_now=True)
 
     class Meta:

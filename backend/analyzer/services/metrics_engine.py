@@ -22,14 +22,29 @@ CTA_KEYWORDS = ["نظرت", "کامنت", "بنویس", "ذخیره", "بفرس�
 
 
 def _detect_niche(bio: str, captions: list) -> str:
-    combined = (bio + " " + " ".join(captions)).lower()
-    if any(k in combined for k in ["فروشگاه", "خرید", "تخفیف", "قیمت", "سفارش", "گجت", "محصول"]):
-        return "فروشگاهی و معرفی محصول"
-    if any(k in combined for k in ["برنامه", "کدنویسی", "هوش مصنوعی", "پایتون", "جنگو", "تکنولوژی", "ai", "آموزش"]):
-        return "تکنولوژی و آموزش"
-    if any(k in combined for k in ["کافه", "قهوه", "رستوران", "غذا", "باریستا", "منو"]):
-        return "کافه، رستوران و خوراکی"
-    return "عمومی و تولید محتوا"
+    def normalize(text: str) -> str:
+        return text.lower().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
+
+    bio_text = normalize(bio or "")
+    caption_text = normalize(" ".join(captions or []))
+    niche_keywords = {
+        "فروشگاهی و معرفی محصول": ["فروشگاه", "خرید", "تخفیف", "قیمت", "سفارش", "گجت", "محصول", "فروش آنلاین", "shop", "store"],
+        "تکنولوژی و آموزش": ["برنامه نویسی", "کدنویسی", "هوش مصنوعی", "پایتون", "جنگو", "تکنولوژی", "نرم افزار", "technology", "software", "ai"],
+        "کافه، رستوران و خوراکی": ["کافه", "قهوه", "رستوران", "غذا", "باریستا", "منو", "آشپزی", "دستور پخت", "recipe", "restaurant"],
+        "زیبایی و مراقبت شخصی": ["زیبایی", "آرایش", "میکاپ", "مراقبت پوست", "مراقبت مو", "پوست", "مو", "skincare", "makeup"],
+        "ورزش و تناسب اندام": ["ورزش", "بدنسازی", "تناسب اندام", "فیتنس", "تمرین", "مربی", "fitness", "workout"],
+        "مد و پوشاک": ["پوشاک", "لباس", "استایل", "مد", "مزون", "fashion", "style", "clothing"],
+        "سفر و گردشگری": ["سفر", "گردشگری", "تور", "اقامتگاه", "هتل", "طبیعت گردی", "travel", "tourism"],
+        "آموزش و یادگیری": ["آموزش", "مدرس", "دوره آموزشی", "کلاس", "یادگیری", "تدریس", "tutorial", "course"],
+    }
+
+    scores = {
+        niche: sum(2 for keyword in keywords if keyword in bio_text)
+        + sum(1 for keyword in keywords if keyword in caption_text)
+        for niche, keywords in niche_keywords.items()
+    }
+    best_niche = max(scores, key=scores.get)
+    return best_niche if scores[best_niche] else "عمومی و تولید محتوا"
 
 
 def calculate_page_metrics(page: InstagramPage) -> dict:

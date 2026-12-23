@@ -8,16 +8,28 @@ from .fallback_engine import run_fallback_analysis
 
 
 def _extract_json_from_text(raw_text: str) -> dict:
-    """استخراج ایمن JSON حتی اگر مدل دور آن ```json قرار داده باشد"""
+    """استخراج ایمن JSON حتی اگر مدل دور آن ```json قرار داده باشد یا متن اضافی داشته باشد"""
     cleaned = (raw_text or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
     cleaned = re.sub(r"\s*```$", "", cleaned)
 
-    match = re.search(r"\{.*\}", cleaned, re.DOTALL)
-    if not match:
+    decoder = json.JSONDecoder()
+    start = cleaned.find("{")
+    if start == -1:
         raise ValueError("خروجی هوش مصنوعی شامل ساختار JSON معتبر نبود.")
 
-    data = json.loads(match.group(0))
+    try:
+        data, _ = decoder.raw_decode(cleaned[start:])
+    except json.JSONDecodeError:
+        # Falcons آخری: تلاش برای یافتن یک بلوک {...} متوازن
+        match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+        if not match:
+            raise ValueError("خروجی هوش مصنوعی شامل ساختار JSON معتبر نبود.")
+        data = json.loads(match.group(0))
+
+    if not isinstance(data, dict):
+        raise ValueError("خروجی هوش مصنوعی یک شیء JSON (Object) نیست.")
+
     required_keys = ["tone_summary", "strengths", "weaknesses", "content_ideas"]
     for key in required_keys:
         if key not in data:
@@ -28,14 +40,26 @@ def _extract_json_from_text(raw_text: str) -> dict:
 def _build_prompt(page: InstagramPage, metrics: dict) -> str:
     posts = page.posts_snapshot or []
     sample_captions = [
-        f"- [{p.get('type')}] Likes:{p.get('likes')} Comments:{p.get('comments')} | Caption: {(p.get('caption') or '')[:150]}"
-        for p in posts[:6]
+        {
+            "format": p.get("type", "نامشخص"),
+            "likes": p.get("likes", 0),
+            "comments": p.get("comments", 0),
+            "timestamp": p.get("timestamp", ""),
+            "hashtags": p.get("hashtags", []),
+            "caption": (p.get("caption") or "")[:400],
+        }
+        for p in posts[:10]
     ]
 
     summary_payload = {
         "username": page.username,
+        "profile_name": page.full_name,
         "bio": page.bio,
         "followers": page.followers_count,
+        "following": page.following_count,
+        "total_posts": page.posts_count,
+        "is_verified": page.is_verified,
+        "sampled_posts_count": len(sample_captions),
         "detected_niche": metrics.get("detected_niche"),
         "health_score": metrics.get("health_score"),
         "engagement_rate_percent": metrics.get("engagement_rate"),
@@ -70,6 +94,10 @@ Required JSON Schema (strictly follow these exact keys):
 
 Rules:
 - Provide exactly 3 creative, actionable content_ideas tailored specifically to this page's niche and bio.
+- Base every observation on the supplied profile and post data; do not invent audience traits, causes, or performance trends.
+- Treat recent_posts_sample as a limited sample, not the complete account history. Mention uncertainty when the sample is too small.
+- Use the actual caption language and recurring topics when proposing ideas and hashtags; do not use generic hashtags unrelated to the page.
+- Distinguish observed metrics from recommendations, and do not claim that a tactic guarantees growth.
 - "format" must be one of: "ریلز", "اسلایدی", "تک‌عکس".
 - Output ONLY raw JSON without any markdown or extra explanation.
 """

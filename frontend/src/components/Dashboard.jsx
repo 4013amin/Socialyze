@@ -43,12 +43,12 @@ function ScoreGauge({ score = 0 }) {
   const safeScore = Math.min(100, Math.max(0, Number(score) || 0))
   const radius = 68
   const circumference = 2 * Math.PI * radius
-  const color = safeScore >= 70 ? '#15803d' : safeScore >= 40 ? '#b45309' : '#b91c1c'
+  const color = safeScore >= 70 ? '#34d399' : safeScore >= 40 ? '#fbbf24' : '#fb7185'
   return (
     <div className="flex flex-col items-center justify-center gap-3">
       <div className="relative h-40 w-40">
         <svg viewBox="0 0 160 160" className="-rotate-90">
-          <circle cx="80" cy="80" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="12" />
+          <circle cx="80" cy="80" r={radius} fill="none" stroke="#334155" strokeWidth="12" />
           <circle
             cx="80"
             cy="80"
@@ -63,8 +63,8 @@ function ScoreGauge({ score = 0 }) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-4xl font-black text-[#0f172a]">{formatNumber(safeScore)}</span>
-          <span className="mt-1 text-xs font-semibold text-slate-500">امتیاز سلامت /۱۰۰</span>
+          <span className="text-4xl font-black text-white">{formatNumber(safeScore)}</span>
+          <span className="mt-1 text-xs font-semibold text-slate-300">امتیاز سلامت /۱۰۰</span>
         </div>
       </div>
     </div>
@@ -72,16 +72,16 @@ function ScoreGauge({ score = 0 }) {
 }
 
 const StatCard = ({ icon: Icon, label, value, accent, subtitle }) => (
-  <Card className="p-5">
-    <div className="flex items-center justify-between">
-      <div>
-        <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${accent}`}>
-          <Icon size={18} />
+  <Card className="min-h-36 p-4 sm:p-5">
+    <div className="flex h-full flex-col items-start">
+      <div className="flex w-full items-center gap-3">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${accent}`}>
+          <Icon size={18} strokeWidth={2} />
         </span>
-        <p className="mt-3 text-sm text-slate-600">{label}</p>
-        <p className="mt-1 text-2xl font-black text-[#0f172a]">{value}</p>
-        {subtitle && <p className="mt-1 text-xs text-slate-400">{subtitle}</p>}
+        <p className="text-sm font-semibold text-slate-600">{label}</p>
       </div>
+      <p className="mt-4 max-w-full break-words text-2xl font-black leading-tight text-[#0f172a]">{value}</p>
+      {subtitle && <p className="mt-2 text-xs leading-5 text-slate-400">{subtitle}</p>}
     </div>
   </Card>
 )
@@ -111,117 +111,129 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-20 pt-10 sm:px-6 lg:px-8">
-      <div className="no-print mb-8 flex flex-wrap items-center justify-between gap-3">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+    <main className="mx-auto max-w-7xl px-4 pb-20 pt-7 sm:px-6 lg:px-8">
+      <div className="no-print mb-7 flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50">
           <ArrowRight size={17} /> تحلیل پیج جدید
         </button>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={onReanalyze} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+          <button type="button" onClick={onReanalyze} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50">
             <RefreshCw size={16} /> تحلیل مجدد
           </button>
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-[#0f172a] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-slate-800 transition-colors">
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-[#0f172a] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-slate-800">
             <Printer size={16} /> چاپ / ذخیره PDF
           </button>
         </div>
       </div>
 
-      {/* Profile + Score */}
-      <div className="grid gap-6 lg:grid-cols-4">
-        <Card className="lg:col-span-3">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
-            <div className="flex flex-col items-center gap-3 sm:items-start sm:min-w-[220px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]">
+        <Card className="overflow-hidden">
+          <div className="h-1 bg-[#d97706]" />
+          <div className="p-5 sm:p-7">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
               <Avatar src={page.profile_pic_url} name={page.full_name || page.username} />
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-black text-[#0f172a]">{page.full_name || page.username || 'پیج اینستاگرام'}</h1>
-                {page.is_verified && <Verified size={20} aria-label="تأییدشده" />}
-                {metrics.detected_niche && (
-                  <Badge variant="outline">{metrics.detected_niche}</Badge>
-                )}
-                {page.data_source === 'demo_snapshot' && (
-                  <Badge variant="warning" className="text-xs">نمونه نمایشی</Badge>
-                )}
-              </div>
-              <p dir="ltr" className="text-right text-sm font-semibold text-slate-500">
-                @{(page.username || '').replace(/^@/, '')}
-              </p>
-              <p className="mt-3 whitespace-pre-line leading-7 text-slate-600">
-                {page.bio || 'برای این پیج توضیحی ثبت نشده است.'}
-              </p>
-              <div className="mt-5 grid grid-cols-3 gap-3 border-t border-slate-100 pt-4 text-center">
-                {[
-                  ['تعداد پست', page.posts_count, BarChart3],
-                  ['فالوور', page.followers_count, Users],
-                  ['فالووینگ', page.following_count, Users],
-                ].map(([label, value, Icon]) => (
-                  <div key={label}>
-                    <Icon size={15} className="mx-auto text-slate-400" />
-                    <p className="mt-1 font-extrabold text-[#0f172a]">{formatNumber(value)}</p>
-                    <p className="text-xs text-slate-500">{label}</p>
-                  </div>
-                ))}
+              <div className="min-w-0 flex-1 text-center sm:text-right">
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  <h1 className="max-w-full break-words text-2xl font-black text-[#0f172a]">
+                    {page.full_name || page.username || 'پیج اینستاگرام'}
+                  </h1>
+                  {page.is_verified && <Verified size={19} className="shrink-0 text-sky-600" aria-label="تأییدشده" />}
+                </div>
+                <a
+                  href={`https://www.instagram.com/${(page.username || '').replace(/^@/, '')}/`}
+                  target="_blank"
+                  rel="noreferrer"
+                  dir="ltr"
+                  className="mt-1 inline-block text-sm font-semibold text-slate-500 transition-colors hover:text-[#b45309]"
+                >
+                  @{(page.username || '').replace(/^@/, '')}
+                </a>
+                <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">
+                  {metrics.detected_niche && <Badge variant="outline">{metrics.detected_niche}</Badge>}
+                  {page.data_source === 'demo_snapshot' && <Badge variant="warning">نمونه نمایشی</Badge>}
+                </div>
+                <p className="mx-auto mt-4 max-w-2xl whitespace-pre-line text-sm leading-7 text-slate-600 sm:mx-0">
+                  {page.bio || 'برای این پیج توضیحی ثبت نشده است.'}
+                </p>
               </div>
             </div>
 
-            <div className="flex-1 flex flex-col items-center justify-center gap-4 sm:items-end sm:text-center pt-6 sm:pt-0 border-t sm:border-t-0 sm:border-l sm:border-slate-200 pl-8 sm:pl-0">
-              <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-extrabold ${fallback ? 'bg-amber-50 text-amber-800 border border-amber-100' : 'bg-emerald-50 text-emerald-800 border border-emerald-100'}`}>
-                {fallback ? '⚙️ موتور داخلی (Fallback Mode)' : '🤖 تحلیل با هوش مصنوعی (AI Mode)'}
-              </span>
-              <ScoreGauge score={report.health_score} />
-              <p className="text-xs text-slate-500">
-                مدل تحلیل: <span className="font-bold text-slate-700">{report.ai_model_used || 'موتور داخلی'}</span>
-              </p>
-              {fallback && insights.fallback_reason && (
-                <p className="mt-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-xs leading-6 text-amber-800">
-                  {insights.fallback_reason}
-                </p>
-              )}
+            <div className="mt-6 grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 border-t border-slate-200 pt-5 text-center">
+              {[
+                ['پست', page.posts_count, BarChart3],
+                ['دنبال‌کننده', page.followers_count, Users],
+                ['دنبال‌شونده', page.following_count, Users],
+              ].map(([label, value, Icon]) => (
+                <div key={label} className="min-w-0 px-2">
+                  <Icon size={16} className="mx-auto text-slate-400" />
+                  <p className="mt-1.5 font-extrabold text-[#0f172a]">{formatNumber(value)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{label}</p>
+                </div>
+              ))}
             </div>
           </div>
         </Card>
 
-        <Card className="lg:col-span-1 flex flex-col items-center justify-center text-center p-6">
-          <ScoreGauge score={report.health_score} />
-          <p className="mt-2 text-xs text-slate-500">امتیاز سلامت پیج</p>
+        <Card className="overflow-hidden border-slate-800 !bg-[#102321] p-5 text-white sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-white">امتیاز سلامت پیج</p>
+              <p className="mt-1 text-xs text-slate-300">جمع‌بندی عملکرد محتوای اخیر</p>
+            </div>
+            <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-bold ${fallback ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'}`}>
+              <Sparkles size={13} /> {fallback ? 'موتور داخلی' : 'هوش مصنوعی'}
+            </span>
+          </div>
+          <div className="mt-3 flex justify-center">
+            <ScoreGauge score={report.health_score} />
+          </div>
+          <p className="mt-1 text-center text-xs text-slate-300">
+            مدل: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span>
+          </p>
+          {fallback && insights.fallback_reason && (
+            <p className="mt-4 rounded-lg border border-amber-200/20 bg-amber-100/10 p-3 text-xs leading-6 text-amber-100">
+              {insights.fallback_reason}
+            </p>
+          )}
         </Card>
       </div>
 
       {/* Stat cards */}
-      <SectionHeader title="آمار کلی پیج" description="مقادیر زیر از گزارش Analyses است." />
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <SectionHeader className="mt-9" title="آمار کلی پیج" description="خلاصه‌ی عملکرد پست‌های اخیر" />
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={TrendingUp}
           label="نرخ تعامل"
           value={`${formatNumber(report.engagement_rate)}٪`}
-          accent="text-slate-900 bg-slate-50"
+          accent="bg-teal-50 text-teal-700"
           subtitle="لایک + کامنت به دنبال‌کننده"
         />
         <StatCard
           icon={Heart}
           label="میانگین لایک"
           value={formatNumber(report.avg_likes)}
-          accent="text-pink-600 bg-pink-50"
+          accent="bg-rose-50 text-rose-600"
           subtitle="میانگین لایک در پست‌های اخیر"
         />
         <StatCard
           icon={MessageCircle}
           label="میانگین کامنت"
           value={formatNumber(report.avg_comments)}
-          accent="text-orange-600 bg-orange-50"
+          accent="bg-orange-50 text-orange-700"
           subtitle="میانگین کامنت در پست‌های اخیر"
         />
         <StatCard
           icon={CalendarClock}
           label="تواتر انتشار"
           value={report.posting_frequency || '—'}
-          accent="text-indigo-600 bg-indigo-50"
+          accent="bg-sky-50 text-sky-700"
           subtitle="تعداد پست در هفته"
         />
       </div>
 
       {/* Charts */}
-      <div className="mt-8 grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="mt-8 grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.85fr)]">
+        <Card className="min-w-0 p-5 sm:p-6">
           <SectionHeader title="عملکرد پست‌های اخیر" description="مقایسه لایک و کامنت در ۱۰ تا ۱۲ پست اخیر." />
           {recentPosts.length ? (
             <div className="h-72 w-full" dir="ltr">
@@ -256,7 +268,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
             <EmptyState title="داده‌ای برای نمایش وجود ندارد" description="نمودار پست‌های اخیر در گزارش موجود نیست." />
           )}
         </Card>
-        <Card>
+        <Card className="min-w-0 p-5 sm:p-6">
           <SectionHeader title="ترکیب فرمت محتوا" description="سهم ریز، اسلایدی و تک‌عکس در پست‌های اخیر." />
           {distribution.length ? (
             <>
@@ -317,7 +329,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
       </div>
 
       {/* Content summary */}
-      <Card className="mt-8 p-6">
+      <Card className="mt-8 p-5 sm:p-6">
         <div className="flex items-start gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0f172a]/5 text-[#0f172a] shadow-sm">
             <Sparkles size={20} />
@@ -344,8 +356,8 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
       </Card>
 
       {/* Strengths & weaknesses */}
-      <div className="mt-8 grid gap-6 md:grid-cols-2">
-        <Card>
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
+        <Card className="p-5 sm:p-6">
           <SectionHeader title="نقاط قوت" description="مواردی که پیج در آن‌ها خوب عمل می‌کند." className="mb-4" />
           <ul className="space-y-3">
             {(insights.strengths || []).map((item, index) => (
@@ -356,7 +368,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
             {!insights.strengths?.length && <p className="mt-4 text-sm text-slate-400">موردی ثبت نشده است.</p>}
           </ul>
         </Card>
-        <Card>
+        <Card className="p-5 sm:p-6">
           <SectionHeader title="فرصت‌های بهبود" description="توصیه‌های قابل اجرا برای رشد پیج." className="mb-4" />
           <ul className="space-y-3">
             {(insights.weaknesses || []).map((item, index) => (
@@ -370,14 +382,14 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
       </div>
 
       {/* Content ideas */}
-      <section className="mt-10">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <section className="mt-9">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-black text-[#0f172a]">پیشنهادهای تولید محتوا</h2>
+            <h2 className="text-xl font-black text-[#0f172a]">پیشنهادهای تولید محتوا</h2>
             <p className="mt-1 text-sm text-slate-600">ایده‌هایی متناسب با حال‌وهوای پیجت</p>
           </div>
-          <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-800 border border-emerald-100">
-            <CalendarClock size={17} /> بهترین زمان انتشار: {insights.best_posting_time || metrics.best_posting_time || '—'}
+          <span className="inline-flex max-w-full items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-bold leading-6 text-teal-900">
+            <CalendarClock size={17} className="shrink-0" /> بهترین زمان انتشار: {insights.best_posting_time || metrics.best_posting_time || '—'}
           </span>
         </div>
         {copyError && (
@@ -387,13 +399,14 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
         )}
         <div className="grid gap-4 lg:grid-cols-3">
           {ideas.map((idea, index) => (
-            <Card key={`${idea.title}-${index}`} className="flex flex-col hover:shadow-md transition-shadow">
+            <Card key={`${idea.title}-${index}`} className="flex min-w-0 flex-col transition-shadow hover:shadow-md">
               <div className="flex items-start justify-between gap-2 px-6 pt-5">
                 <span className="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold text-pink-700">{idea.format}</span>
                 <button
                   type="button"
                   onClick={() => copyIdea(idea, index)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors"
+                  aria-label={copied === index ? 'ایده کپی شد' : 'کپی ایده'}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50"
                 >
                   {copied === index ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
                   {copied === index ? 'کپی شد!' : 'کپی ایده'}
@@ -401,8 +414,8 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
               </div>
               <div className="px-6 pt-4">
                 <h3 className="text-lg font-extrabold leading-7 text-[#0f172a]">{idea.title}</h3>
-                <div className="mt-3 rounded-xl bg-slate-50 p-4">
-                  <span className="text-xs font-bold text-purple-700">collapse ** cushion** collision</span>
+                <div className="mt-3 rounded-lg border-r-2 border-amber-500 bg-amber-50/70 p-4">
+                  <span className="text-xs font-bold text-amber-800">قلاب پیشنهادی</span>
                   <p className="mt-1 font-semibold leading-6 text-slate-700">{idea.hook}</p>
                 </div>
                 <p className="mt-3 leading-7 text-slate-600">{idea.description}</p>

@@ -57,18 +57,19 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="inline-flex items-center gap-2 text-sm font-bold text-[#0f172a]">
-            <Clock3 size={17} /> گزارش‌های ذخیره‌شده
+          <span className="inline-flex items-center gap-2 rounded-full bg-[#eaf3ed] px-3 py-1.5 text-xs font-extrabold text-[#39694f]">
+            <Clock3 size={15} /> گزارش‌های ذخیره‌شده
           </span>
-          <h1 className="mt-2 text-3xl font-black text-[#0f172a]">تاریخچه تحلیل‌ها</h1>
+          <h1 className="mt-3 text-3xl font-black text-[#1c3f34]">تاریخچه تحلیل‌ها</h1>
+          <p className="mt-1 text-sm text-[#829088]">گزارش‌های قبلی را مرور کن و روند پیجت را ببین.</p>
         </div>
         <button
           type="button"
           onClick={loadHistory}
           disabled={loading}
-          className="mt-1 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#0f172a] hover:bg-slate-50 disabled:opacity-50"
+          className="mt-1 inline-flex items-center gap-2 rounded-xl border border-[#e3eae4] bg-white px-4 py-2.5 text-sm font-bold text-[#42604f] shadow-sm transition hover:border-[#cbdacf] hover:bg-[#f7faf7] disabled:opacity-50"
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> تازه‌سازی
         </button>
@@ -80,7 +81,7 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
         </p>
       )}
 
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+      <section className="surface-card overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
           <div className="flex items-center justify-center gap-3 py-20 text-slate-500">
             <LoaderCircle className="animate-spin text-[#0f172a]" /> در حال دریافت تاریخچه...
@@ -92,7 +93,7 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
         ) : history.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-right">
-              <thead className="bg-slate-50 text-xs font-bold text-slate-600">
+              <thead className="bg-[#f5f8f5] text-xs font-extrabold text-[#68796e]">
                 <tr>
                   <th className="px-6 py-4">پیج</th>
                   <th className="px-6 py-4">امتیاز سلامت</th>
@@ -106,19 +107,19 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
                 {history.map((item) => {
                   const fallback = item.engine_mode === 'fallback'
                   return (
-                    <tr key={item.id} className="transition hover:bg-slate-50">
+                    <tr key={item.id} className="transition-colors hover:bg-[#f8faf8]">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <HistoryAvatar item={item} />
                           <div>
-                            <p className="font-bold text-[#0f172a]">{item.full_name || item.username}</p>
+                            <p className="font-bold text-[#26493a]">{item.full_name || item.username}</p>
                             <p dir="ltr" className="text-right text-xs text-slate-500">
                               @{(item.username || '').replace(/^@/, '')}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4 font-extrabold text-[#0f172a]">
+                      <td className="px-6 py-4 font-extrabold text-[#285643]">
                         {numberFormat.format(Number(item.health_score) || 0)}<span className="text-slate-400">/۱۰۰</span>
                       </td>
                       <td className="px-6 py-4 font-semibold text-slate-700">
@@ -136,7 +137,7 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
                         <button
                           type="button"
                           onClick={() => onOpenReport(item.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#0f172a] px-3.5 py-2 text-sm font-bold text-white hover:bg-slate-800 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#1d5548] px-3.5 py-2 text-sm font-bold text-white transition-colors hover:bg-[#17483d]"
                         >
                           مشاهده
                           <ArrowUpLeft size={15} />
@@ -150,8 +151,8 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
           </div>
         ) : (
           <div className="py-20 text-center">
-            <LoaderCircle size={32} className="mx-auto text-slate-300" />
-            <p className="mt-3 font-bold text-[#0f172a]">هنوز گزارشی ثبت نشده است</p>
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eef4ef]"><Clock3 size={25} className="text-[#6c9378]" /></span>
+            <p className="mt-4 font-bold text-[#28483a]">هنوز گزارشی ثبت نشده است</p>
             <p className="mt-1 text-sm text-slate-500">
               بعد از اولین تحلیل، گزارش‌ها اینجا نمایش داده می‌شوند.
             </p>

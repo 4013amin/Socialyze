@@ -41,6 +41,8 @@ class AnalyzePageView(APIView):
         if not force_refresh and not simulate_fallback and not admin_forced_fallback:
             recent_report = page.reports.filter(
                 created_at__gte=timezone.now() - timedelta(hours=1)
+            ).filter(
+                created_at__gte=page.last_fetched_at
             ).first()
             if recent_report:
                 return Response(AnalysisReportSerializer(recent_report).data)

@@ -1,5 +1,12 @@
 from analyzer.models import InstagramPage
 
+# نام نمایشی فرمت‌های محتوا (فهرست معادل metrics_engine.FORMAT_LABELS برای استفاده مستقل این موتور)
+FORMAT_LABELS = {
+    "reel": "ریلز",
+    "carousel": "اسلایدی",
+    "image": "تک‌عکس",
+}
+
 NICHE_CONTENT_IDEAS = {
     "فروشگاهی و معرفی محصول": [
         {
@@ -161,8 +168,17 @@ def run_fallback_analysis(page: InstagramPage, metrics: dict, reason: str = "") 
             "hashtags": default_tags,
         })
 
-    # خلاصه وضعیت
-    best_fmt = "ریلز" if reels_eng > 0 else "اسلایدی"
+    # خلاصه وضعیت: فرمت پیشنهادی همان فرمت با بالاترین تعامل میانگین واقعی است
+    present_formats = [
+        (key, fmt) for key, fmt in formats.items() if fmt.get("count", 0) > 0
+    ]
+    if present_formats:
+        best_fmt_key, best_fmt_info = max(
+            present_formats, key=lambda item: item[1].get("avg_engagement", 0)
+        )
+        best_fmt = FORMAT_LABELS.get(best_fmt_key, best_fmt_key)
+    else:
+        best_fmt = "ریلز"
     tone_summary = (
         f"پیج در حوزه «{niche}» فعالیت می‌کند و امتیاز سلامت آن {metrics.get('health_score', 0)} از ۱۰۰ است. "
         f"فرمت «{best_fmt}» بیشترین پتانسیل را برای رشد تعامل این پیج دارد. "

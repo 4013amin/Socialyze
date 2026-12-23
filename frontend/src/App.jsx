@@ -53,7 +53,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div dir="rtl" className="app-shell min-h-screen text-slate-900">
       <Navbar page={page} onNewAnalysis={showLanding} onHistory={() => { setError(''); setPage('history') }} />
       {page === 'landing' && <LandingPage onAnalyze={handleAnalyze} error={error} initialTarget={lastTarget} />}
       {page === 'loading' && <LoadingStepper />}

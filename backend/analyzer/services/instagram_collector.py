@@ -20,6 +20,10 @@ class CollectorError(Exception):
     pass
 
 
+class ProfileIdentityError(CollectorError):
+    pass
+
+
 def extract_username(raw_input: str) -> str:
     """استخراج یوزرنیم تمیز از لینک اینستاگرام یا @username"""
     text = (raw_input or "").strip()
@@ -64,6 +68,17 @@ def _normalize_utf8_text(value: str) -> str:
             except (UnicodeEncodeError, UnicodeDecodeError):
                 continue
     return text
+
+
+def _validate_profile_username(requested_username: str, fetched_data: dict) -> dict:
+    actual_username = (fetched_data.get("username") or "").strip().lower()
+    if actual_username != requested_username:
+        actual_label = f"@{actual_username}" if actual_username else "نامشخص"
+        raise ProfileIdentityError(
+            f"هویت پیج تأیید نشد: برای @{requested_username} اطلاعات {actual_label} دریافت شد. "
+            "برای جلوگیری از تحلیل حساب اشتباه، داده‌ها ذخیره نشدند."
+        )
+    return fetched_data
 
 
 def _session_cookies() -> dict:
@@ -334,6 +349,7 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
     existing_page = InstagramPage.objects.filter(username=username).first()
     if (
         existing_page
+        and existing_page.identity_verified
         and not force_refresh
         and existing_page.posts_snapshot
         and existing_page.last_fetched_at >= timezone.now() - timedelta(hours=24)
@@ -351,11 +367,17 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
     fetched_data = None
     live_error = None
     try:
-        fetched_data = _fetch_via_web_api(username, max_posts=12)
+        fetched_data = _validate_profile_username(
+            username,
+            _fetch_via_web_api(username, max_posts=12),
+        )
     except Exception as exc:
         live_error = exc
         try:
-            fetched_data = _fetch_live_with_instaloader(username, max_posts=12)
+            fetched_data = _validate_profile_username(
+                username,
+                _fetch_live_with_instaloader(username, max_posts=12),
+            )
         except Exception as exc2:
             live_error = exc2
 
@@ -365,11 +387,15 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
             snap = SAMPLE_SNAPSHOTS[username]
             fetched_data = {**snap, "data_source": "demo_snapshot"}
         else:
+            if isinstance(live_error, ProfileIdentityError):
+                raise live_error
             raise CollectorError(
                 f"دریافت اطلاعات واقعی @{username} از اینستاگرام ممکن نشد؛ "
                 "برای جلوگیری از نمایش آمار پیج دیگر، دادهٔ نمونه جایگزین نشد. "
                 "دسترسی یا سشن ورود Instaloader را بررسی کنید و کمی بعد دوباره تلاش کنید."
             ) from live_error
+
+    fetched_data = _validate_profile_username(username, fetched_data)
 
     # ذخیره یا بروزرسانی در دیتابیس
     page, _ = InstagramPage.objects.update_or_create(
@@ -384,6 +410,7 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
             "is_verified": fetched_data["is_verified"],
             "posts_snapshot": fetched_data["posts"],
             "data_source": fetched_data["data_source"],
+            "identity_verified": True,
         },
     )
     return page
