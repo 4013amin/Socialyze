@@ -116,14 +116,15 @@ export default function HistoryPage({ onOpenReport, error: reportError }) {
                             <p dir="ltr" className="text-right text-xs text-slate-500">
                               @{(item.username || '').replace(/^@/, '')}
                             </p>
+                            {!item.data_available && <p className="mt-1 text-[11px] text-amber-700">بدون دادهٔ زنده</p>}
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4 font-extrabold text-[#285643]">
-                        {numberFormat.format(Number(item.health_score) || 0)}<span className="text-slate-400">/۱۰۰</span>
+                        {item.data_available ? <>{numberFormat.format(Number(item.health_score) || 0)}<span className="text-slate-400">/۱۰۰</span></> : '—'}
                       </td>
                       <td className="px-6 py-4 font-semibold text-slate-700">
-                        {numberFormat.format(Number(item.engagement_rate) || 0)}٪
+                        {item.data_available ? `${numberFormat.format(Number(item.engagement_rate) || 0)}٪` : '—'}
                       </td>
                       <td className="px-6 py-4">
                         <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${fallback ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>

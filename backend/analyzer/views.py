@@ -1,3 +1,5 @@
+import re
+
 from django.shortcuts import render
 
 # Create your views here.
@@ -7,13 +9,13 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AIProviderConfig, AnalysisReport
+from .models import AIProviderConfig, AnalysisReport, InstagramPage
 from .serializers import (
     AnalyzeRequestSerializer,
     AnalysisReportSerializer,
     HistoryItemSerializer,
 )
-from .services.instagram_collector import CollectorError, get_instagram_page_data
+from .services.instagram_collector import CollectorError, extract_username, get_instagram_page_data
 from .services.metrics_engine import calculate_page_metrics
 from .services.ai_analyzer import analyze_with_ai_or_fallback
 
@@ -29,10 +31,37 @@ class AnalyzePageView(APIView):
         force_refresh = serializer.validated_data["force_refresh"]
         simulate_fallback = serializer.validated_data["simulate_fallback"]
 
+        data_error = ""
         try:
             page = get_instagram_page_data(target, force_refresh=force_refresh)
+            analysis_page = page
         except CollectorError as err:
-            return Response({"detail": str(err)}, status=status.HTTP_400_BAD_REQUEST)
+            data_error = str(err)
+            username = extract_username(target)
+            page = InstagramPage.objects.filter(username=username).first()
+            if page is None:
+                page = InstagramPage.objects.create(
+                    username=username,
+                    data_source="unavailable",
+                    identity_verified=False,
+                )
+
+            # Keep any previously fetched profile intact in the database. This unsaved,
+            # empty view is used for this report so stale counts/posts are never analyzed.
+            analysis_page = InstagramPage(
+                pk=page.pk,
+                username=username,
+                full_name="",
+                bio="",
+                profile_pic_url="",
+                followers_count=0,
+                following_count=0,
+                posts_count=0,
+                is_verified=False,
+                posts_snapshot=[],
+                data_source="unavailable",
+                identity_verified=False,
+            )
 
         # اگر کاربر درخواست تحلیل تازه یا شبیه‌سازی نداده و گزارش خیلی جدید داریم، از کش برگردانیم
         active_config = AIProviderConfig.objects.filter(is_active=True).first()
@@ -44,18 +73,25 @@ class AnalyzePageView(APIView):
             ).filter(
                 created_at__gte=page.last_fetched_at
             ).first()
-            if recent_report:
+            if recent_report and recent_report.metrics_data.get("data_available", True):
                 return Response(AnalysisReportSerializer(recent_report).data)
 
         # محاسبه آمار و نمودارها
-        metrics = calculate_page_metrics(page)
+        metrics = calculate_page_metrics(analysis_page)
+        metrics["data_available"] = not bool(data_error)
 
         # تحلیل هوشمند با AI یا موتور جایگزین Fallback
         insights, engine_mode, model_used = analyze_with_ai_or_fallback(
-            page=page,
+            page=analysis_page,
             metrics=metrics,
             simulate_fallback=simulate_fallback,
         )
+        if data_error:
+            insights["data_warning"] = (
+                "اطلاعات اینستاگرام دریافت نشد؛ آمار پیج محاسبه نشده و پیشنهادها بر پایهٔ اطلاعات محدود هستند."
+            )
+            if engine_mode == "fallback":
+                insights["fallback_reason"] = f"{insights.get('fallback_reason', '')} {data_error}".strip()
 
         # ذخیره گزارش جدید در دیتابیس
         report = AnalysisReport.objects.create(
@@ -70,6 +106,8 @@ class AnalyzePageView(APIView):
             metrics_data=metrics,
             insights_data=insights,
         )
+        if data_error:
+            report.page = analysis_page
 
         return Response(AnalysisReportSerializer(report).data, status=status.HTTP_201_CREATED)
 
@@ -103,7 +141,9 @@ class AIStatusView(APIView):
                 "provider_name": "None",
                 "model_name": "internal-rule-engine",
                 "force_fallback_mode": True,
+                "last_error_status_code": None,
             })
+        error_code = re.search(r"(?:Error code:\s*|status(?:_code)?[=: ]+)(\d{3})", config.last_error or "", re.I)
         return Response({
             "configured": True,
             "provider_name": config.name,
@@ -111,4 +151,5 @@ class AIStatusView(APIView):
             "force_fallback_mode": config.force_fallback_mode,
             "total_requests": config.total_requests,
             "failed_requests": config.failed_requests,
+            "last_error_status_code": int(error_code.group(1)) if error_code else None,
         })

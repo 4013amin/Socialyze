@@ -48,8 +48,17 @@ class AnalysisReportSerializer(serializers.ModelSerializer):
 
 class HistoryItemSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="page.username", read_only=True)
-    full_name = serializers.CharField(source="page.full_name", read_only=True)
+    full_name = serializers.SerializerMethodField()
     profile_pic_url = serializers.CharField(source="page.profile_pic_url", read_only=True)
+    data_available = serializers.SerializerMethodField()
+
+    def get_data_available(self, obj):
+        return obj.metrics_data.get("data_available", True)
+
+    def get_full_name(self, obj):
+        if not self.get_data_available(obj):
+            return ""
+        return obj.page.full_name
 
     class Meta:
         model = AnalysisReport
@@ -58,6 +67,7 @@ class HistoryItemSerializer(serializers.ModelSerializer):
             "username",
             "full_name",
             "profile_pic_url",
+            "data_available",
             "health_score",
             "engagement_rate",
             "engine_mode",

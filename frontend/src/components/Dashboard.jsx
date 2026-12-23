@@ -97,6 +97,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
   const distribution = metrics.charts?.format_distribution || []
   const ideas = (insights.content_ideas || []).slice(0, 3)
   const fallback = report.engine_mode === 'fallback'
+  const dataAvailable = metrics.data_available !== false
 
   async function copyIdea(idea, index) {
     const text = `${idea.title}\n${idea.hook}\n${idea.description}\n${(idea.hashtags || []).join(' ')}`
@@ -126,18 +127,25 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
         </div>
       </div>
 
+      {!dataAvailable && (
+        <div role="status" className="mb-5 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm leading-7 text-amber-900 sm:px-5">
+          <Sparkles size={19} className="mt-1 shrink-0 text-amber-700" />
+          <p>{insights.data_warning || 'به اطلاعات زنده پیج دسترسی نداشتیم. آمار و امتیاز سلامت محاسبه نشده‌اند؛ ایده‌ها بر پایهٔ اطلاعات محدود هستند.'}</p>
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]">
         <Card className="overflow-hidden">
           <div className="h-1 bg-[#d97706]" />
           <div className="p-5 sm:p-7">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-              <Avatar src={page.profile_pic_url} name={page.full_name || page.username} />
+              <Avatar src={dataAvailable ? page.profile_pic_url : ''} name={dataAvailable ? page.full_name || page.username : page.username} />
               <div className="min-w-0 flex-1 text-center sm:text-right">
                 <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                   <h1 className="max-w-full break-words text-2xl font-black text-[#0f172a]">
-                    {page.full_name || page.username || 'پیج اینستاگرام'}
+                    {dataAvailable ? page.full_name || page.username || 'پیج اینستاگرام' : `@${page.username || ''}`}
                   </h1>
-                  {page.is_verified && <Verified size={19} className="shrink-0 text-sky-600" aria-label="تأییدشده" />}
+                  {dataAvailable && page.is_verified && <Verified size={19} className="shrink-0 text-sky-600" aria-label="تأییدشده" />}
                 </div>
                 <a
                   href={`https://www.instagram.com/${(page.username || '').replace(/^@/, '')}/`}
@@ -149,16 +157,17 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
                   @{(page.username || '').replace(/^@/, '')}
                 </a>
                 <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">
-                  {metrics.detected_niche && <Badge variant="outline">{metrics.detected_niche}</Badge>}
+                  {dataAvailable && metrics.detected_niche && <Badge variant="outline">{metrics.detected_niche}</Badge>}
                   {page.data_source === 'demo_snapshot' && <Badge variant="warning">نمونه نمایشی</Badge>}
+                  {!dataAvailable && <Badge variant="warning">دادهٔ زنده در دسترس نیست</Badge>}
                 </div>
                 <p className="mx-auto mt-4 max-w-2xl whitespace-pre-line text-sm leading-7 text-slate-600 sm:mx-0">
-                  {page.bio || 'برای این پیج توضیحی ثبت نشده است.'}
+                  {dataAvailable ? page.bio || 'برای این پیج توضیحی ثبت نشده است.' : 'اطلاعات بیو و محتوای این پیج دریافت نشد.'}
                 </p>
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 border-t border-slate-200 pt-5 text-center">
+            {dataAvailable && <div className="mt-6 grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 border-t border-slate-200 pt-5 text-center">
               {[
                 ['پست', page.posts_count, BarChart3],
                 ['دنبال‌کننده', page.followers_count, Users],
@@ -170,7 +179,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
                   <p className="mt-0.5 text-xs text-slate-500">{label}</p>
                 </div>
               ))}
-            </div>
+            </div>}
           </div>
         </Card>
 
@@ -184,12 +193,18 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
               <Sparkles size={13} /> {fallback ? 'موتور داخلی' : 'هوش مصنوعی'}
             </span>
           </div>
-          <div className="mt-3 flex justify-center">
-            <ScoreGauge score={report.health_score} />
-          </div>
-          <p className="mt-1 text-center text-xs text-slate-300">
-            مدل: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span>
-          </p>
+          {dataAvailable ? (
+            <>
+              <div className="mt-3 flex justify-center"><ScoreGauge score={report.health_score} /></div>
+              <p className="mt-1 text-center text-xs text-slate-300">مدل: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span></p>
+            </>
+          ) : (
+            <div className="my-10 text-center">
+              <p className="text-sm font-bold text-white">امتیاز محاسبه نشد</p>
+              <p className="mt-2 text-xs leading-6 text-slate-300">برای امتیاز واقعی، آمار و پست‌های پیج لازم است.</p>
+              <p className="mt-4 text-xs text-slate-300">موتور پیشنهاددهنده: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span></p>
+            </div>
+          )}
           {fallback && insights.fallback_reason && (
             <p className="mt-4 rounded-lg border border-amber-200/20 bg-amber-100/10 p-3 text-xs leading-6 text-amber-100">
               {insights.fallback_reason}
@@ -199,6 +214,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
       </div>
 
       {/* Stat cards */}
+      {dataAvailable && <>
       <SectionHeader className="mt-9" title="آمار کلی پیج" description="خلاصه‌ی عملکرد پست‌های اخیر" />
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -327,6 +343,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
           )}
         </Card>
       </div>
+      </>}
 
       {/* Content summary */}
       <Card className="mt-8 p-5 sm:p-6">
@@ -348,11 +365,11 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
             ))}
           </div>
         )}
-        <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 border-t border-slate-200 pt-4 text-sm text-slate-600">
+        {dataAvailable && <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 border-t border-slate-200 pt-4 text-sm text-slate-600">
           <span>میانگین طول کپشن: <b className="text-[#0f172a]">{formatNumber(contentStats.avg_caption_length)}</b></span>
           <span>نسبت دعوت به اقدام: <b className="text-[#0f172a]">{formatNumber(contentStats.cta_ratio)}٪</b></span>
           <span>میانگین هشتگ: <b className="text-[#0f172a]">{formatNumber(contentStats.avg_hashtags)}</b></span>
-        </div>
+        </div>}
       </Card>
 
       {/* Strengths & weaknesses */}
@@ -386,7 +403,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-black text-[#0f172a]">پیشنهادهای تولید محتوا</h2>
-            <p className="mt-1 text-sm text-slate-600">ایده‌هایی متناسب با حال‌وهوای پیجت</p>
+            <p className="mt-1 text-sm text-slate-600">{dataAvailable ? 'ایده‌هایی متناسب با حال‌وهوای پیجت' : 'ایده‌های عمومی تا زمان دسترسی به اطلاعات پیج'}</p>
           </div>
           <span className="inline-flex max-w-full items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-bold leading-6 text-teal-900">
             <CalendarClock size={17} className="shrink-0" /> بهترین زمان انتشار: {insights.best_posting_time || metrics.best_posting_time || '—'}

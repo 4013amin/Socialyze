@@ -1,6 +1,5 @@
 import os
 import re
-import time
 from pathlib import Path
 from datetime import timedelta, datetime
 from datetime import timezone as dt_timezone
@@ -22,6 +21,43 @@ class CollectorError(Exception):
 
 class ProfileIdentityError(CollectorError):
     pass
+
+
+class InstagramRateLimitError(CollectorError):
+    pass
+
+
+def _safe_collector_failure(exc: Exception) -> str:
+    """Return a useful diagnostic without exposing request headers or cookies."""
+    status_code = getattr(exc, "status_code", None)
+    response = getattr(exc, "response", None)
+    if status_code is None and response is not None:
+        status_code = getattr(response, "status_code", None)
+    if status_code is None:
+        match = re.search(r"\b(401|403|404|429)\b", str(exc))
+        status_code = int(match.group(1)) if match else None
+
+    if status_code == 401:
+        return "اینستاگرام نشست ورود را نپذیرفت (401)"
+    if status_code == 403:
+        return "اینستاگرام دسترسی این درخواست را رد کرد (403)"
+    if status_code == 404:
+        return "پیج پیدا نشد (404)"
+    if status_code == 429:
+        return "اینستاگرام موقتاً درخواست‌ها را محدود کرده (429)"
+
+    message = str(exc) if isinstance(exc, CollectorError) else ""
+    if "کد 403" in message or "پاسخ 403" in message:
+        return "اینستاگرام دسترسی این درخواست را رد کرد (403)"
+    if "کد 401" in message or "پاسخ 401" in message:
+        return "اینستاگرام نشست ورود را نپذیرفت (401)"
+    if "کد 429" in message or "Rate Limit" in message or "محدود" in message:
+        return "اینستاگرام موقتاً درخواست‌ها را محدود کرده (429)"
+    if "LoginRequiredException" in type(exc).__name__ or "ورود (Login)" in message:
+        return "اینستاگرام برای این درخواست ورود معتبر می‌خواهد"
+    if isinstance(exc, requests.RequestException) or "Connection" in type(exc).__name__:
+        return "اتصال به اینستاگرام برقرار نشد"
+    return "پاسخ قابل استفاده دریافت نشد"
 
 
 def extract_username(raw_input: str) -> str:
@@ -116,35 +152,28 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
         "sec-fetch-site": "same-origin",
     }
 
-    last_status = None
-    for attempt in range(3):
-        try:
-            resp = requests.get(
-                "https://www.instagram.com/api/v1/users/web_profile_info/",
-                params={"username": username},
-                headers=headers,
-                cookies=cookies,
-                timeout=15,
-            )
-        except requests.RequestException as exc:
-            raise CollectorError(f"خطا در اتصال به اینستاگرام: {exc}") from exc
+    try:
+        resp = requests.get(
+            "https://www.instagram.com/api/v1/users/web_profile_info/",
+            params={"username": username},
+            headers=headers,
+            cookies=cookies,
+            timeout=15,
+        )
+    except requests.RequestException as exc:
+        raise CollectorError(f"خطا در اتصال به اینستاگرام: {exc}") from exc
 
-        last_status = resp.status_code
-        if resp.status_code == 200:
-            break
-        if resp.status_code == 429 and attempt < 2:
-            time.sleep(5 * (attempt + 1))
-            continue
-        if resp.status_code == 404:
-            raise CollectorError(f"پیج @{username} پیدا نشد.")
+    if resp.status_code == 429:
+        raise InstagramRateLimitError(
+            "اینستاگرام درخواست را محدود کرده است (429). برای جلوگیری از تشدید محدودیت، "
+            "درخواست دیگری ارسال نشد؛ کمی صبر کنید و بعد با نشست ورود معتبر دوباره تلاش کنید."
+        )
+    if resp.status_code == 404:
+        raise CollectorError(f"پیج @{username} پیدا نشد.")
+    if resp.status_code != 200:
         raise CollectorError(
             f"اینستاگرام به درخواست ما پاسخ نداد (کد {resp.status_code}). "
-            "ممکن است موقتاً rate limit شده باشد؛ چند دقیقه بعد دوباره تلاش کنید."
-        )
-    else:
-        raise CollectorError(
-            "اینستاگرام موقتاً درخواست‌ها را محدود کرده است (Rate Limit). "
-            "چند دقیقه صبر کنید و دوباره تلاش کنید."
+            "نشست ورود و دسترسی شبکه را بررسی کنید."
         )
 
     try:
@@ -365,21 +394,27 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
 
     # لایه ۲: دریافت زنده از اینستاگرام (ابتدا API وب، سپس Instaloader به‌عنوان پشتیبان)
     fetched_data = None
-    live_error = None
+    live_errors = []
     try:
         fetched_data = _validate_profile_username(
             username,
             _fetch_via_web_api(username, max_posts=12),
         )
+    except ProfileIdentityError:
+        raise
+    except InstagramRateLimitError as exc:
+        live_errors.append(("API وب", _safe_collector_failure(exc)))
     except Exception as exc:
-        live_error = exc
+        live_errors.append(("API وب", _safe_collector_failure(exc)))
         try:
             fetched_data = _validate_profile_username(
                 username,
                 _fetch_live_with_instaloader(username, max_posts=12),
             )
+        except ProfileIdentityError:
+            raise
         except Exception as exc2:
-            live_error = exc2
+            live_errors.append(("Instaloader", _safe_collector_failure(exc2)))
 
     # Never attach another account's sample data to an arbitrary username.
     if fetched_data is None:
@@ -387,13 +422,21 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
             snap = SAMPLE_SNAPSHOTS[username]
             fetched_data = {**snap, "data_source": "demo_snapshot"}
         else:
-            if isinstance(live_error, ProfileIdentityError):
-                raise live_error
+            detail = "؛ ".join(f"{source}: {reason}" for source, reason in live_errors)
+            if any("429" in reason for _, reason in live_errors):
+                next_step = (
+                    "برای اینکه محدودیت شدیدتر نشود، فعلاً دوباره درخواست نزنید. پس از رفع محدودیت، "
+                    "نشست ورود معتبر را در تنظیمات محیطی بک‌اند قرار دهید و بک‌اند را دوباره اجرا کنید."
+                )
+            else:
+                next_step = (
+                    "اگر پیج خصوصی است، عمومی بودن آن را بررسی کنید؛ در غیر این صورت "
+                    "محدودیت موقت اینستاگرام یا تنظیم نشست ورود را بررسی کنید."
+                )
             raise CollectorError(
-                f"دریافت اطلاعات واقعی @{username} از اینستاگرام ممکن نشد؛ "
-                "برای جلوگیری از نمایش آمار پیج دیگر، دادهٔ نمونه جایگزین نشد. "
-                "دسترسی یا سشن ورود Instaloader را بررسی کنید و کمی بعد دوباره تلاش کنید."
-            ) from live_error
+                f"دریافت اطلاعات واقعی @{username} انجام نشد ({detail}). "
+                f"دادهٔ نمونه جایگزین نشده است. {next_step}"
+            )
 
     fetched_data = _validate_profile_username(username, fetched_data)
 

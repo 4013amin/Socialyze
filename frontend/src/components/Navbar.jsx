@@ -21,16 +21,19 @@ export default function Navbar({ page, onNewAnalysis, onHistory }) {
 
   const fallback = status?.force_fallback_mode || (status && !status.configured && !status.unavailable)
   const ready = status?.configured && !fallback && !status?.unavailable
+  const aiFailureCode = status?.last_error_status_code
 
   const statusText = status?.unavailable
     ? 'موتور در دسترس نیست'
     : fallback
       ? 'موتور پشتیبان فعال'
+      : aiFailureCode
+        ? `هوش مصنوعی نیازمند بررسی · ${aiFailureCode}`
       : ready
         ? `هوش مصنوعی آماده · ${status.provider_name || 'AI'}`
-        : 'در حال بررسی Motor'
+        : 'در حال بررسی وضعیت هوش مصنوعی'
 
-  const statusVariant = status?.unavailable || (!status && !ready) ? 'muted' : fallback ? 'warning' : 'success'
+  const statusVariant = status?.unavailable || (!status && !ready) ? 'muted' : fallback || aiFailureCode ? 'warning' : 'success'
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-[#e7ece8]/90 bg-[#f9faf7]/90 backdrop-blur-xl">

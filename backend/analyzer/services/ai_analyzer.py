@@ -7,6 +7,25 @@ from analyzer.models import AIProviderConfig, InstagramPage
 from .fallback_engine import run_fallback_analysis
 
 
+def _safe_ai_failure_reason(exc: Exception) -> str:
+    """Explain common provider failures without exposing API keys or raw responses."""
+    status_code = getattr(exc, "status_code", None)
+    if status_code in (401, 403):
+        return (
+            f"سرویس هوش مصنوعی پاسخ {status_code} داد؛ کلید API یا مجوز استفاده از مدل را "
+            "در تنظیمات سرویس بررسی کنید."
+        )
+    if status_code == 429:
+        return "سهمیه یا محدودیت درخواست سرویس هوش مصنوعی به پایان رسیده است؛ بعداً دوباره تلاش کنید."
+    if status_code == 404:
+        return "مدل یا نشانی سرویس هوش مصنوعی پیدا نشد؛ تنظیمات مدل را بررسی کنید."
+    if "timeout" in type(exc).__name__.lower():
+        return "پاسخ سرویس هوش مصنوعی دیر رسید؛ کمی بعد دوباره تلاش کنید."
+    if "connection" in type(exc).__name__.lower():
+        return "ارتباط با سرویس هوش مصنوعی برقرار نشد؛ اتصال شبکه را بررسی کنید."
+    return "سرویس هوش مصنوعی پاسخ قابل استفاده‌ای نداد؛ تنظیمات سرویس را بررسی کنید."
+
+
 def _extract_json_from_text(raw_text: str) -> dict:
     """استخراج ایمن JSON حتی اگر مدل دور آن ```json قرار داده باشد یا متن اضافی داشته باشد"""
     cleaned = (raw_text or "").strip()
@@ -38,6 +57,7 @@ def _extract_json_from_text(raw_text: str) -> dict:
 
 
 def _build_prompt(page: InstagramPage, metrics: dict) -> str:
+    data_available = metrics.get("data_available", page.data_source != "unavailable")
     posts = page.posts_snapshot or []
     sample_captions = [
         {
@@ -53,20 +73,26 @@ def _build_prompt(page: InstagramPage, metrics: dict) -> str:
 
     summary_payload = {
         "username": page.username,
-        "profile_name": page.full_name,
-        "bio": page.bio,
-        "followers": page.followers_count,
-        "following": page.following_count,
-        "total_posts": page.posts_count,
-        "is_verified": page.is_verified,
+        "data_available": data_available,
+        "data_note": (
+            "Instagram data could not be fetched. Do not claim to know this account's niche, bio, audience, "
+            "performance, or content. Only the username is known."
+            if not data_available else "Profile and recent post data were fetched."
+        ),
+        "profile_name": page.full_name if data_available else None,
+        "bio": page.bio if data_available else None,
+        "followers": page.followers_count if data_available else None,
+        "following": page.following_count if data_available else None,
+        "total_posts": page.posts_count if data_available else None,
+        "is_verified": page.is_verified if data_available else None,
         "sampled_posts_count": len(sample_captions),
-        "detected_niche": metrics.get("detected_niche"),
-        "health_score": metrics.get("health_score"),
-        "engagement_rate_percent": metrics.get("engagement_rate"),
-        "posts_per_week": metrics.get("posts_per_week"),
-        "format_distribution": metrics.get("charts", {}).get("format_distribution", []),
-        "content_stats": metrics.get("content_stats", {}),
-        "best_posting_time": metrics.get("best_posting_time"),
+        "detected_niche": metrics.get("detected_niche") if data_available else None,
+        "health_score": metrics.get("health_score") if data_available else None,
+        "engagement_rate_percent": metrics.get("engagement_rate") if data_available else None,
+        "posts_per_week": metrics.get("posts_per_week") if data_available else None,
+        "format_distribution": metrics.get("charts", {}).get("format_distribution", []) if data_available else [],
+        "content_stats": metrics.get("content_stats", {}) if data_available else None,
+        "best_posting_time": metrics.get("best_posting_time") if data_available else None,
         "recent_posts_sample": sample_captions,
     }
 
@@ -93,11 +119,12 @@ Required JSON Schema (strictly follow these exact keys):
 }}
 
 Rules:
-- Provide exactly 3 creative, actionable content_ideas tailored specifically to this page's niche and bio.
+- Provide exactly 3 creative, actionable content_ideas tailored to the supplied information; if no niche or bio is available, make the ideas broadly useful.
 - Base every observation on the supplied profile and post data; do not invent audience traits, causes, or performance trends.
 - Treat recent_posts_sample as a limited sample, not the complete account history. Mention uncertainty when the sample is too small.
 - Use the actual caption language and recurring topics when proposing ideas and hashtags; do not use generic hashtags unrelated to the page.
 - Distinguish observed metrics from recommendations, and do not claim that a tactic guarantees growth.
+- If data_available is false, state that account performance cannot be assessed, do not invent strengths, weaknesses, niche, or audience, and make the 3 content ideas broadly useful until profile details become available.
 - "format" must be one of: "ریلز", "اسلایدی", "تک‌عکس".
 - Output ONLY raw JSON without any markdown or extra explanation.
 """
@@ -160,8 +187,23 @@ def analyze_with_ai_or_fallback(
 
         raw_content = response.choices[0].message.content
         insights = _extract_json_from_text(raw_content)
-        insights["best_posting_time"] = metrics.get("best_posting_time", "۱۸ تا ۲۱")
+        insights["best_posting_time"] = (
+            metrics.get("best_posting_time", "۱۸ تا ۲۱")
+            if metrics.get("data_available", page.data_source != "unavailable")
+            else "از داده‌های موجود قابل تعیین نیست"
+        )
+        if not metrics.get("data_available", page.data_source != "unavailable"):
+            insights["tone_summary"] = (
+                "به اطلاعات زندهٔ پیج دسترسی نداشتیم؛ بنابراین عملکرد و حوزهٔ فعالیت آن قابل ارزیابی نیست. "
+                "ایده‌های زیر عمومی‌اند و با دریافت بیو یا پست‌ها می‌توان آن‌ها را اختصاصی‌تر کرد."
+            )
+            insights["strengths"] = []
+            insights["weaknesses"] = ["برای ارزیابی اختصاصی، بیو و چند پست اخیر پیج لازم است."]
         insights["fallback_reason"] = ""
+
+        if config.last_error:
+            config.last_error = ""
+            config.save(update_fields=["last_error"])
 
         used_model = getattr(response, "model", None) or config.model_name
         return insights, "ai", used_model
@@ -176,6 +218,6 @@ def analyze_with_ai_or_fallback(
         insights = run_fallback_analysis(
             page,
             metrics,
-            reason=f"خطا یا اتمام سهمیه سرویس AI ({config.name}) - سوئیچ خودکار به موتور داخلی",
+            reason=f"تحلیل با هوش مصنوعی انجام نشد و موتور داخلی فعال شد. {_safe_ai_failure_reason(exc)}",
         )
         return insights, "fallback", "internal-rule-engine"

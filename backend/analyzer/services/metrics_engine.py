@@ -54,7 +54,8 @@ def calculate_page_metrics(page: InstagramPage) -> dict:
 
     if not posts:
         return {
-            "health_score": 30,
+            "health_score": 30 if page.data_source != "unavailable" else 0,
+            "data_available": page.data_source != "unavailable",
             "engagement_rate": 0.0,
             "avg_likes": 0.0,
             "avg_comments": 0.0,
@@ -175,6 +176,7 @@ def calculate_page_metrics(page: InstagramPage) -> dict:
 
     return {
         "health_score": health_score,
+        "data_available": page.data_source != "unavailable",
         "engagement_rate": engagement_rate,
         "avg_likes": avg_likes,
         "avg_comments": avg_comments,
