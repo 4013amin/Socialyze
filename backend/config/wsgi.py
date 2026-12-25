@@ -20,4 +20,15 @@ if os.environ.get("VERCEL"):
 
     call_command("migrate", verbosity=0, interactive=False)
 
+    if os.environ.get("OPENROUTER_API_KEY"):
+        from analyzer.models import AIProviderConfig
+
+        if not AIProviderConfig.objects.exists():
+            AIProviderConfig.objects.create(
+                name="OpenRouter Free",
+                base_url="https://openrouter.ai/api/v1",
+                model_name="openrouter/free",
+                is_active=True,
+            )
+
 app = application
