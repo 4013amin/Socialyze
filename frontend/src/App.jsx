@@ -6,6 +6,7 @@ import Navbar from './components/Navbar'
 
 const Dashboard = lazy(() => import('./components/Dashboard'))
 const HistoryPage = lazy(() => import('./components/HistoryPage'))
+const SettingsPage = lazy(() => import('./components/SettingsPage'))
 
 function getErrorMessage(error) {
   const detail = error.response?.data?.detail
@@ -54,12 +55,13 @@ export default function App() {
 
   return (
     <div dir="rtl" className="app-shell min-h-screen text-slate-900">
-      <Navbar page={page} onNewAnalysis={showLanding} onHistory={() => { setError(''); setPage('history') }} />
+      <Navbar page={page} onNewAnalysis={showLanding} onHistory={() => { setError(''); setPage('history') }} onSettings={() => { setError(''); setPage('settings') }} />
       {page === 'landing' && <LandingPage onAnalyze={handleAnalyze} error={error} initialTarget={lastTarget} />}
       {page === 'loading' && <LoadingStepper />}
       <Suspense fallback={<LoadingStepper />}>
         {page === 'dashboard' && report && <Dashboard report={report} onBack={showLanding} onReanalyze={() => handleAnalyze({ target: lastTarget || `@${(report.page?.username || '').replace(/^@/, '')}`, forceRefresh: true, simulateFallback: false })} />}
         {page === 'history' && <HistoryPage onOpenReport={handleOpenReport} error={error} />}
+        {page === 'settings' && <SettingsPage onBack={showLanding} />}
       </Suspense>
     </div>
   )

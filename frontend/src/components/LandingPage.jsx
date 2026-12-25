@@ -3,24 +3,21 @@ import { ArrowLeft, BarChart3, Bot, Check, ChevronDown, CircleHelp, Lightbulb, L
 import { Input } from './ui/Input'
 import { Card } from './ui/Card'
 
-const samples = ['@digikala', '@tech_iran', '@coffee_art']
-
 export default function LandingPage({ onAnalyze, error: errorProp, initialTarget = '' }) {
   const [target, setTarget] = useState(initialTarget)
   const [simulateFallback, setSimulateFallback] = useState(false)
-  const [forceRefresh, setForceRefresh] = useState(false)
   const [error, setError] = useState(errorProp || '')
 
   function submit(event) {
     event.preventDefault()
     if (!target.trim()) return
     setError('')
-    onAnalyze({ target: target.trim(), simulateFallback, forceRefresh })
+    onAnalyze({ target: target.trim(), simulateFallback, forceRefresh: true })
   }
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-20 pt-8 sm:px-6 sm:pt-14 lg:px-8">
-      <section className="relative isolate mx-auto max-w-5xl overflow-hidden rounded-[2rem] border border-[#e3ebe4] bg-white px-5 py-12 shadow-[0_18px_65px_rgba(32,72,53,0.07)] sm:px-10 sm:py-16 lg:px-16">
+      <section className="relative isolate mx-auto max-w-5xl overflow-hidden rounded-[1.5rem] border border-[#e3ebe4] bg-white px-5 py-10 shadow-[0_18px_65px_rgba(32,72,53,0.07)] sm:rounded-[2rem] sm:px-10 sm:py-16 lg:px-16">
         <div aria-hidden="true" className="soft-grid pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 opacity-70" />
         <div aria-hidden="true" className="pointer-events-none absolute -left-16 -top-20 -z-10 h-60 w-60 rounded-full bg-[#e4f1e8] blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -right-20 bottom-0 -z-10 h-48 w-48 rounded-full bg-[#faeee4] blur-3xl" />
@@ -47,31 +44,17 @@ export default function LandingPage({ onAnalyze, error: errorProp, initialTarget
                 onChange={(event) => setTarget(event.target.value)}
                 placeholder="مثلاً @digikala"
                 aria-label="لینک پیج یا نام کاربری"
-                className="h-10 rounded-none border-0 bg-transparent px-0 text-left text-base font-medium text-[#263a33] shadow-none placeholder:text-[#a4afa8] hover:border-transparent focus-visible:ring-0 sm:text-lg"
+                className="h-11 rounded-none border-0 bg-transparent px-0 text-left text-base font-medium text-[#263a33] shadow-none placeholder:text-[#a4afa8] hover:border-transparent focus-visible:ring-0 sm:text-lg"
               />
             </div>
             <button
               type="submit"
               disabled={!target.trim()}
-              className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1d5548] px-6 text-sm font-extrabold text-white shadow-[0_5px_13px_rgba(28,77,62,0.2)] transition hover:-translate-y-0.5 hover:bg-[#17483d] disabled:cursor-not-allowed disabled:opacity-50 sm:mt-0 sm:w-auto sm:min-w-40"
+              className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1d5548] px-6 text-sm font-extrabold text-white shadow-[0_5px_13px_rgba(28,77,62,0.2)] transition hover:-translate-y-0.5 hover:bg-[#17483d] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 sm:mt-0 sm:w-auto sm:min-w-40"
             >
               شروع تحلیل <ArrowLeft size={17} />
             </button>
           </form>
-
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-2 text-xs sm:text-sm">
-            <span className="text-[#85918a]">برای شروع، یکی را امتحان کن:</span>
-            {samples.map((sample) => (
-              <button
-                type="button"
-                key={sample}
-                onClick={() => setTarget(sample)}
-                className="rounded-full border border-[#e4eae5] bg-white px-3 py-1.5 font-bold text-[#527062] transition hover:border-[#bfd4c5] hover:bg-[#f3f8f4] hover:text-[#1d5548]"
-              >
-                <span dir="ltr">{sample}</span>
-              </button>
-            ))}
-          </div>
 
           {error && (
             <div role="alert" className="mx-auto mt-6 max-w-3xl rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-right text-sm font-medium leading-7 text-red-700">
@@ -87,10 +70,6 @@ export default function LandingPage({ onAnalyze, error: errorProp, initialTarget
               <label className="flex cursor-pointer items-center gap-2 text-xs text-[#68766f] sm:text-sm">
                 <input type="checkbox" checked={simulateFallback} onChange={(event) => setSimulateFallback(event.target.checked)} className="h-4 w-4 rounded accent-[#1d5548]" />
                 شبیه‌سازی موتور داخلی (تست)
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#68766f] sm:text-sm">
-                <input type="checkbox" checked={forceRefresh} onChange={(event) => setForceRefresh(event.target.checked)} className="h-4 w-4 rounded accent-[#1d5548]" />
-                تحلیل دوباره بدون کش
               </label>
             </div>
           </details>

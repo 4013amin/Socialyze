@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import InstagramPage, AnalysisReport
+from .models import InstagramPage, AnalysisReport, AIProviderConfig
 
 
 class AnalyzeRequestSerializer(serializers.Serializer):
@@ -74,3 +74,39 @@ class HistoryItemSerializer(serializers.ModelSerializer):
             "ai_model_used",
             "created_at",
         ]
+
+
+class AIConfigSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AIProviderConfig
+        fields = [
+            "id",
+            "name",
+            "base_url",
+            "api_key",
+            "model_name",
+            "temperature",
+            "max_tokens",
+            "timeout_seconds",
+            "is_active",
+            "force_fallback_mode",
+            "total_requests",
+            "failed_requests",
+            "last_error",
+        ]
+        extra_kwargs = {
+            "api_key": {"required": False, "allow_blank": True},
+        }
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Never expose credentials through the settings API.
+        data["api_key"] = ""
+        key = (instance.api_key or "").strip()
+        data["api_key_configured"] = bool(
+            key and "•" not in key and key.lower() not in {"configured", "your-openrouter-api-key-here"}
+        )
+        return data
+
+    def validate_api_key(self, value):
+        return value.strip()

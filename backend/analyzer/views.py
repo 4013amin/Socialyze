@@ -1,10 +1,9 @@
+import os
 import re
 
 from django.shortcuts import render
 
 # Create your views here.
-from datetime import timedelta
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,10 +13,15 @@ from .serializers import (
     AnalyzeRequestSerializer,
     AnalysisReportSerializer,
     HistoryItemSerializer,
+    AIConfigSerializer,
 )
 from .services.instagram_collector import CollectorError, extract_username, get_instagram_page_data
 from .services.metrics_engine import calculate_page_metrics
-from .services.ai_analyzer import analyze_with_ai_or_fallback
+from .services.ai_analyzer import (
+    analyze_with_ai_or_fallback,
+    _get_config_api_key,
+    test_ai_provider_connection,
+)
 
 
 class AnalyzePageView(APIView):
@@ -33,21 +37,28 @@ class AnalyzePageView(APIView):
 
         data_error = ""
         try:
-            page = get_instagram_page_data(target, force_refresh=force_refresh)
+            page = get_instagram_page_data(target, force_refresh=True)
             analysis_page = page
         except CollectorError as err:
             data_error = str(err)
             username = extract_username(target)
-            page = InstagramPage.objects.filter(username=username).first()
-            if page is None:
-                page = InstagramPage.objects.create(
-                    username=username,
-                    data_source="unavailable",
-                    identity_verified=False,
-                )
-
-            # Keep any previously fetched profile intact in the database. This unsaved,
-            # empty view is used for this report so stale counts/posts are never analyzed.
+            # Persist an empty current snapshot so an older profile cannot leak into
+            # this failed live request or appear as the result of this analysis.
+            page, _ = InstagramPage.objects.update_or_create(
+                username=username,
+                defaults={
+                    "full_name": "",
+                    "bio": "",
+                    "profile_pic_url": "",
+                    "followers_count": 0,
+                    "following_count": 0,
+                    "posts_count": 0,
+                    "is_verified": False,
+                    "posts_snapshot": [],
+                    "data_source": "unavailable",
+                    "identity_verified": False,
+                },
+            )
             analysis_page = InstagramPage(
                 pk=page.pk,
                 username=username,
@@ -63,22 +74,10 @@ class AnalyzePageView(APIView):
                 identity_verified=False,
             )
 
-        # اگر کاربر درخواست تحلیل تازه یا شبیه‌سازی نداده و گزارش خیلی جدید داریم، از کش برگردانیم
-        active_config = AIProviderConfig.objects.filter(is_active=True).first()
-        admin_forced_fallback = bool(active_config and active_config.force_fallback_mode)
-
-        if not force_refresh and not simulate_fallback and not admin_forced_fallback:
-            recent_report = page.reports.filter(
-                created_at__gte=timezone.now() - timedelta(hours=1)
-            ).filter(
-                created_at__gte=page.last_fetched_at
-            ).first()
-            if recent_report and recent_report.metrics_data.get("data_available", True):
-                return Response(AnalysisReportSerializer(recent_report).data)
-
         # محاسبه آمار و نمودارها
         metrics = calculate_page_metrics(analysis_page)
         metrics["data_available"] = not bool(data_error)
+        metrics["recommendation_context"] = None
 
         # تحلیل هوشمند با AI یا موتور جایگزین Fallback
         insights, engine_mode, model_used = analyze_with_ai_or_fallback(
@@ -88,7 +87,8 @@ class AnalyzePageView(APIView):
         )
         if data_error:
             insights["data_warning"] = (
-                "اطلاعات اینستاگرام دریافت نشد؛ آمار پیج محاسبه نشده و پیشنهادها بر پایهٔ اطلاعات محدود هستند."
+                "اطلاعات زندهٔ اینستاگرام دریافت نشد؛ آمار و پیشنهادهای اختصاصی این گزارش قابل اتکا نیستند. "
+                f"علت: {data_error}"
             )
             if engine_mode == "fallback":
                 insights["fallback_reason"] = f"{insights.get('fallback_reason', '')} {data_error}".strip()
@@ -103,11 +103,12 @@ class AnalyzePageView(APIView):
             posting_frequency=metrics["posting_frequency_text"],
             engine_mode=engine_mode,
             ai_model_used=model_used,
-            metrics_data=metrics,
+            metrics_data={key: value for key, value in metrics.items() if key != "recommendation_context"},
             insights_data=insights,
         )
         if data_error:
             report.page = analysis_page
+            report.save(update_fields=["page"])
 
         return Response(AnalysisReportSerializer(report).data, status=status.HTTP_201_CREATED)
 
@@ -143,13 +144,69 @@ class AIStatusView(APIView):
                 "force_fallback_mode": True,
                 "last_error_status_code": None,
             })
-        error_code = re.search(r"(?:Error code:\s*|status(?:_code)?[=: ]+)(\d{3})", config.last_error or "", re.I)
+        error_code = re.search(r"(?:Error code:\s*|status(?:_code)?[=: ]+|پاسخ\s+)(\d{3})", config.last_error or "", re.I)
+        _, key_source = _get_config_api_key(config)
+        has_api_key = bool(key_source)
         return Response({
             "configured": True,
             "provider_name": config.name,
             "model_name": config.model_name,
             "force_fallback_mode": config.force_fallback_mode,
+            "api_key_source": key_source,
+            "api_key_configured": has_api_key,
+            "api_connection_error": "HTTPS با سرویس مدل برقرار نشد" in (config.last_error or ""),
             "total_requests": config.total_requests,
             "failed_requests": config.failed_requests,
             "last_error_status_code": int(error_code.group(1)) if error_code else None,
         })
+
+
+class AIConfigView(APIView):
+    """GET /api/ai-config/ : لیست کانفیگ‌ها | POST/PUT : آپدیت کانفیگ فعال"""
+
+    def get(self, request):
+        configs = AIProviderConfig.objects.all()
+        return Response(AIConfigSerializer(configs, many=True).data)
+
+    def post(self, request):
+        """ایجاد یا آپدیت کانفیگ جدید"""
+        serializer = AIConfigSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    def put(self, request):
+        """Update a selected provider configuration or the current active one."""
+        config_id = request.data.get("id")
+        config = (
+            AIProviderConfig.objects.filter(pk=config_id).first()
+            if config_id else AIProviderConfig.objects.filter(is_active=True).first()
+        )
+        if not config:
+            return Response({"detail": "هیچ کانفیگ فعالی وجود ندارد."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = AIConfigSerializer(config, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        if any(field in serializer.validated_data for field in ("api_key", "model_name", "base_url")):
+            config.last_error = ""
+            config.save(update_fields=["last_error", "updated_at"])
+        return Response(serializer.data)
+
+
+class AIConfigTestView(APIView):
+    """POST /api/ai-config/test/ : test a saved connection with one short request."""
+
+    def post(self, request):
+        config_id = request.data.get("id")
+        config = AIProviderConfig.objects.filter(pk=config_id).first() if config_id else None
+        if not config:
+            return Response({"success": False, "detail": "اتصال مورد نظر پیدا نشد."}, status=status.HTTP_404_NOT_FOUND)
+        success, detail = test_ai_provider_connection(config)
+        if not success:
+            config.failed_requests += 1
+            config.last_error = detail
+            config.save(update_fields=["failed_requests", "last_error", "updated_at"])
+        else:
+            config.last_error = ""
+            config.save(update_fields=["last_error", "updated_at"])
+        return Response({"success": success, "detail": detail})

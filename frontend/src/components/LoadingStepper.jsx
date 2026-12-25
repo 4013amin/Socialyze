@@ -20,7 +20,7 @@ export default function LoadingStepper() {
 
   return (
     <main className="mx-auto flex min-h-[70vh] max-w-2xl items-center justify-center px-4 py-12">
-      <section className="w-full rounded-3xl border border-slate-200 bg-white p-7 shadow-sm sm:p-10">
+      <section className="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
         <div className="flex flex-col items-center justify-center gap-6">
           <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-[#0f172a] text-white shadow-sm">
             <Sparkles size={28} className="animate-pulse" />

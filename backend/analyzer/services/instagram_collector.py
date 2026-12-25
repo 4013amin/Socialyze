@@ -1,14 +1,14 @@
 import os
 import re
 from pathlib import Path
-from datetime import timedelta, datetime
+from datetime import datetime
 from datetime import timezone as dt_timezone
 from urllib.parse import urlparse
 
 import requests
-from django.utils import timezone
 import instaloader
 from django.conf import settings
+from django.utils import timezone
 
 from analyzer.models import InstagramPage
 from .sample_snapshots import SAMPLE_SNAPSHOTS
@@ -25,6 +25,11 @@ class ProfileIdentityError(CollectorError):
 
 class InstagramRateLimitError(CollectorError):
     pass
+
+
+def _env_value(name: str, default: str = "") -> str:
+    """Read process environment first, then Django's loaded project settings."""
+    return os.environ.get(name, getattr(settings, name, default)).strip()
 
 
 def _safe_collector_failure(exc: Exception) -> str:
@@ -119,16 +124,16 @@ def _validate_profile_username(requested_username: str, fetched_data: dict) -> d
 
 def _session_cookies() -> dict:
     """کوکی‌های لازم برای API وب اینستاگرام از روی env"""
-    sessionid = os.environ.get("INSTAGRAM_SESSIONID", "").strip()
+    sessionid = _env_value("INSTAGRAM_SESSIONID")
     if not sessionid:
         return {}
-    ds_user_id = os.environ.get("INSTAGRAM_DS_USER_ID", "").strip()
+    ds_user_id = _env_value("INSTAGRAM_DS_USER_ID")
     if not ds_user_id and "%3A" in sessionid:
         ds_user_id = sessionid.split("%3A", 1)[0]
     cookies = {"sessionid": sessionid}
     if ds_user_id:
         cookies["ds_user_id"] = ds_user_id
-    csrftoken = os.environ.get("INSTAGRAM_CSRFTOKEN", "").strip()
+    csrftoken = _env_value("INSTAGRAM_CSRFTOKEN")
     if csrftoken:
         cookies["csrftoken"] = csrftoken
     return cookies
@@ -278,18 +283,18 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
                 continue
 
     # روش ۱: احراز هویت با کوکی sessionid مرورگر (پایدارترین روش، بدون checkpoint)
-    sessionid = os.environ.get("INSTAGRAM_SESSIONID", "").strip()
+    sessionid = _env_value("INSTAGRAM_SESSIONID")
     if not session_loaded and sessionid:
         try:
             cookie_jar = loader.context._session.cookies
             cookie_jar.set("sessionid", sessionid, domain=".instagram.com")
             # در فرمت sessionid اینستاگرام، بخش قبل از %3A همان ds_user_id است
-            ds_user_id = os.environ.get("INSTAGRAM_DS_USER_ID", "").strip()
+            ds_user_id = _env_value("INSTAGRAM_DS_USER_ID")
             if not ds_user_id and "%3A" in sessionid:
                 ds_user_id = sessionid.split("%3A", 1)[0]
             if ds_user_id:
                 cookie_jar.set("ds_user_id", ds_user_id, domain=".instagram.com")
-            csrftoken = os.environ.get("INSTAGRAM_CSRFTOKEN", "").strip()
+            csrftoken = _env_value("INSTAGRAM_CSRFTOKEN")
             if csrftoken:
                 cookie_jar.set("csrftoken", csrftoken, domain=".instagram.com")
             session_loaded = True
@@ -297,7 +302,7 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
             session_loaded = False
 
     # روش ۲: لاگین با یوزرنیم/پسورد محیطی
-    instagram_password = os.environ.get("INSTAGRAM_PASSWORD", "").strip()
+    instagram_password = _env_value("INSTAGRAM_PASSWORD")
     if not session_loaded and session_username and instagram_password:
         try:
             loader.login(session_username, instagram_password)
@@ -307,7 +312,7 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
         except Exception as exc:
             raise CollectorError(
                 f"ورود به اینستاگرام با یوزرنیم «{session_username}» ناموفق بود "
-                f"({exc}). رمز عبور یا تأیید دو مرحله‌ای را بررسی کنید."
+                f"({type(exc).__name__}). نشست ورود یا تأیید دو مرحله‌ای را بررسی کنید."
             ) from exc
 
     try:
@@ -365,32 +370,11 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
     }
 
 
-def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> InstagramPage:
+def get_instagram_page_data(raw_target: str, force_refresh: bool = True) -> InstagramPage:
     """
-    معماری ۳ لایه برای جمع‌آوری دیتای پیج:
-    1) بررسی کش دیتابیس (کمتر از ۲۴ ساعت)
-    2) دریافت زنده با Instaloader
-    3) استفاده از دیتای نمایشی فقط برای نام‌های نمونهٔ مشخص
+    دریافت تازهٔ اطلاعات پیج در هر درخواست؛ دادهٔ قبلی برای تحلیل مجدد استفاده نمی‌شود.
     """
     username = extract_username(raw_target)
-
-    # لایه ۱: کش دیتابیس
-    existing_page = InstagramPage.objects.filter(username=username).first()
-    if (
-        existing_page
-        and existing_page.identity_verified
-        and not force_refresh
-        and existing_page.posts_snapshot
-        and existing_page.last_fetched_at >= timezone.now() - timedelta(hours=24)
-        and (
-            existing_page.data_source == "live"
-            or (
-                existing_page.data_source == "demo_snapshot"
-                and username in SAMPLE_SNAPSHOTS
-            )
-        )
-    ):
-        return existing_page
 
     # لایه ۲: دریافت زنده از اینستاگرام (ابتدا API وب، سپس Instaloader به‌عنوان پشتیبان)
     fetched_data = None

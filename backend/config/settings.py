@@ -40,6 +40,10 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 INSTAGRAM_USERNAME = os.environ.get("INSTAGRAM_USERNAME", "amin.devv")
+INSTAGRAM_SESSIONID = os.environ.get("INSTAGRAM_SESSIONID", "")
+INSTAGRAM_DS_USER_ID = os.environ.get("INSTAGRAM_DS_USER_ID", "")
+INSTAGRAM_CSRFTOKEN = os.environ.get("INSTAGRAM_CSRFTOKEN", "")
+INSTAGRAM_PASSWORD = os.environ.get("INSTAGRAM_PASSWORD", "")
 INSTAGRAM_SESSION_FILE = os.environ.get(
     "INSTAGRAM_SESSION_FILE",
     str(BASE_DIR / "insta_session"),

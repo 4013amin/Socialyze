@@ -1,8 +1,9 @@
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
+from rest_framework.test import APIRequestFactory
 
 from analyzer.services.instagram_collector import (
 	CollectorError,
@@ -10,6 +11,8 @@ from analyzer.services.instagram_collector import (
 	get_instagram_page_data,
 )
 from analyzer.services.metrics_engine import _detect_niche, calculate_page_metrics
+from analyzer.services.ai_analyzer import _create_chat_completion
+from analyzer.views import AnalyzePageView
 
 
 class InstagramCollectorTests(SimpleTestCase):
@@ -90,3 +93,69 @@ class NicheDetectionTests(SimpleTestCase):
 			_detect_niche("مزون لباس و استایل روز", ["آموزش کوتاه امروز"]),
 			"مد و پوشاک",
 		)
+
+
+class OpenRouterRequestTests(SimpleTestCase):
+	def test_disables_reasoning_for_openrouter_free_router(self):
+		client = Mock()
+		config = SimpleNamespace(
+			base_url="https://openrouter.ai/api/v1",
+			model_name="openrouter/free",
+			temperature=0.7,
+			max_tokens=1500,
+		)
+
+		_create_chat_completion(client, config, [{"role": "user", "content": "test"}])
+
+		self.assertEqual(
+			client.chat.completions.create.call_args.kwargs["extra_body"],
+			{"reasoning": {"effort": "none"}},
+		)
+
+	def test_does_not_send_openrouter_reasoning_options_to_other_models(self):
+		client = Mock()
+		config = SimpleNamespace(
+			base_url="https://openrouter.ai/api/v1",
+			model_name="meta-llama/llama-3.3-70b-instruct:free",
+			temperature=0.7,
+			max_tokens=1500,
+		)
+
+		_create_chat_completion(client, config, [{"role": "user", "content": "test"}])
+
+		self.assertNotIn("extra_body", client.chat.completions.create.call_args.kwargs)
+
+
+class UnavailableProfileReportTests(TestCase):
+	@patch("analyzer.views.analyze_with_ai_or_fallback")
+	@patch("analyzer.views.get_instagram_page_data")
+	def test_report_keeps_rate_limit_reason_when_ai_succeeds(
+		self,
+		get_instagram_page_data,
+		analyze_with_ai,
+	):
+		get_instagram_page_data.side_effect = CollectorError(
+			"Instagram API وب: درخواست به علت محدودیت موقت (429) رد شد."
+		)
+		analyze_with_ai.return_value = (
+			{
+				"tone_summary": "اطلاعات زنده در دسترس نیست.",
+				"strengths": [],
+				"weaknesses": [],
+				"content_ideas": [],
+			},
+			"ai",
+			"test-model",
+		)
+		request = APIRequestFactory().post(
+			"/api/analyze/",
+			{"target": "amin.devv"},
+			format="json",
+		)
+
+		response = AnalyzePageView.as_view()(request)
+
+		self.assertEqual(response.status_code, 201)
+		self.assertFalse(response.data["metrics_data"]["data_available"])
+		self.assertIn("429", response.data["insights_data"]["data_warning"])
+		self.assertEqual(response.data["page"]["followers_count"], 0)

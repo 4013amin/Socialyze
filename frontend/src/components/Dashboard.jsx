@@ -97,7 +97,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
   const distribution = metrics.charts?.format_distribution || []
   const ideas = (insights.content_ideas || []).slice(0, 3)
   const fallback = report.engine_mode === 'fallback'
-  const dataAvailable = metrics.data_available !== false
+  const dataAvailable = metrics.data_available !== false && page.data_source !== 'unavailable'
 
   async function copyIdea(idea, index) {
     const text = `${idea.title}\n${idea.hook}\n${idea.description}\n${(idea.hashtags || []).join(' ')}`
@@ -128,9 +128,9 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
       </div>
 
       {!dataAvailable && (
-        <div role="status" className="mb-5 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm leading-7 text-amber-900 sm:px-5">
-          <Sparkles size={19} className="mt-1 shrink-0 text-amber-700" />
-          <p>{insights.data_warning || 'به اطلاعات زنده پیج دسترسی نداشتیم. آمار و امتیاز سلامت محاسبه نشده‌اند؛ ایده‌ها بر پایهٔ اطلاعات محدود هستند.'}</p>
+        <div role="status" className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-950">
+          <p className="font-extrabold">آمار واقعی این پیج در این گزارش در دسترس نیست.</p>
+          <p>{insights.data_warning || 'دریافت اطلاعات از اینستاگرام ناموفق بود. پس از رفع محدودیت، تحلیل را دوباره اجرا کنید.'}</p>
         </div>
       )}
 
@@ -139,13 +139,13 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
           <div className="h-1 bg-[#d97706]" />
           <div className="p-5 sm:p-7">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-              <Avatar src={dataAvailable ? page.profile_pic_url : ''} name={dataAvailable ? page.full_name || page.username : page.username} />
+              <Avatar src={page.profile_pic_url} name={page.full_name || page.username} />
               <div className="min-w-0 flex-1 text-center sm:text-right">
                 <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                   <h1 className="max-w-full break-words text-2xl font-black text-[#0f172a]">
-                    {dataAvailable ? page.full_name || page.username || 'پیج اینستاگرام' : `@${page.username || ''}`}
+                    {page.full_name || page.username || 'پیج اینستاگرام'}
                   </h1>
-                  {dataAvailable && page.is_verified && <Verified size={19} className="shrink-0 text-sky-600" aria-label="تأییدشده" />}
+                  {page.is_verified && <Verified size={19} className="shrink-0 text-sky-600" aria-label="تأییدشده" />}
                 </div>
                 <a
                   href={`https://www.instagram.com/${(page.username || '').replace(/^@/, '')}/`}
@@ -157,17 +157,16 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
                   @{(page.username || '').replace(/^@/, '')}
                 </a>
                 <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">
-                  {dataAvailable && metrics.detected_niche && <Badge variant="outline">{metrics.detected_niche}</Badge>}
+                  {metrics.detected_niche && <Badge variant="outline">{metrics.detected_niche}</Badge>}
                   {page.data_source === 'demo_snapshot' && <Badge variant="warning">نمونه نمایشی</Badge>}
-                  {!dataAvailable && <Badge variant="warning">دادهٔ زنده در دسترس نیست</Badge>}
                 </div>
                 <p className="mx-auto mt-4 max-w-2xl whitespace-pre-line text-sm leading-7 text-slate-600 sm:mx-0">
-                  {dataAvailable ? page.bio || 'برای این پیج توضیحی ثبت نشده است.' : 'اطلاعات بیو و محتوای این پیج دریافت نشد.'}
+                  {page.bio || 'برای این پیج توضیحی ثبت نشده است.'}
                 </p>
               </div>
             </div>
 
-            {dataAvailable && <div className="mt-6 grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 border-t border-slate-200 pt-5 text-center">
+            <div className="mt-6 grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 border-t border-slate-200 pt-5 text-center">
               {[
                 ['پست', page.posts_count, BarChart3],
                 ['دنبال‌کننده', page.followers_count, Users],
@@ -175,11 +174,11 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
               ].map(([label, value, Icon]) => (
                 <div key={label} className="min-w-0 px-2">
                   <Icon size={16} className="mx-auto text-slate-400" />
-                  <p className="mt-1.5 font-extrabold text-[#0f172a]">{formatNumber(value)}</p>
+                  <p className="mt-1.5 font-extrabold text-[#0f172a]">{dataAvailable ? formatNumber(value) : '—'}</p>
                   <p className="mt-0.5 text-xs text-slate-500">{label}</p>
                 </div>
               ))}
-            </div>}
+            </div>
           </div>
         </Card>
 
@@ -194,17 +193,18 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
             </span>
           </div>
           {dataAvailable ? (
-            <>
-              <div className="mt-3 flex justify-center"><ScoreGauge score={report.health_score} /></div>
-              <p className="mt-1 text-center text-xs text-slate-300">مدل: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span></p>
-            </>
+            <div className="mt-3 flex justify-center">
+              <ScoreGauge score={report.health_score} />
+            </div>
           ) : (
-            <div className="my-10 text-center">
-              <p className="text-sm font-bold text-white">امتیاز محاسبه نشد</p>
-              <p className="mt-2 text-xs leading-6 text-slate-300">برای امتیاز واقعی، آمار و پست‌های پیج لازم است.</p>
-              <p className="mt-4 text-xs text-slate-300">موتور پیشنهاددهنده: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span></p>
+            <div className="my-8 text-center">
+              <p className="text-4xl font-black text-white">—</p>
+              <p className="mt-2 text-sm font-semibold text-slate-300">امتیاز قابل محاسبه نیست</p>
             </div>
           )}
+          <p className="mt-1 text-center text-xs text-slate-300">
+            {dataAvailable ? 'مدل' : 'پیشنهادها با'}: <span className="font-bold text-white">{report.ai_model_used || 'موتور داخلی'}</span>
+          </p>
           {fallback && insights.fallback_reason && (
             <p className="mt-4 rounded-lg border border-amber-200/20 bg-amber-100/10 p-3 text-xs leading-6 text-amber-100">
               {insights.fallback_reason}
@@ -214,34 +214,33 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
       </div>
 
       {/* Stat cards */}
-      {dataAvailable && <>
       <SectionHeader className="mt-9" title="آمار کلی پیج" description="خلاصه‌ی عملکرد پست‌های اخیر" />
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={TrendingUp}
           label="نرخ تعامل"
-          value={`${formatNumber(report.engagement_rate)}٪`}
+          value={dataAvailable ? `${formatNumber(report.engagement_rate)}٪` : '—'}
           accent="bg-teal-50 text-teal-700"
           subtitle="لایک + کامنت به دنبال‌کننده"
         />
         <StatCard
           icon={Heart}
           label="میانگین لایک"
-          value={formatNumber(report.avg_likes)}
+          value={dataAvailable ? formatNumber(report.avg_likes) : '—'}
           accent="bg-rose-50 text-rose-600"
           subtitle="میانگین لایک در پست‌های اخیر"
         />
         <StatCard
           icon={MessageCircle}
           label="میانگین کامنت"
-          value={formatNumber(report.avg_comments)}
+          value={dataAvailable ? formatNumber(report.avg_comments) : '—'}
           accent="bg-orange-50 text-orange-700"
           subtitle="میانگین کامنت در پست‌های اخیر"
         />
         <StatCard
           icon={CalendarClock}
           label="تواتر انتشار"
-          value={report.posting_frequency || '—'}
+          value={dataAvailable ? report.posting_frequency || '—' : '—'}
           accent="bg-sky-50 text-sky-700"
           subtitle="تعداد پست در هفته"
         />
@@ -281,7 +280,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
               </ResponsiveContainer>
             </div>
           ) : (
-            <EmptyState title="داده‌ای برای نمایش وجود ندارد" description="نمودار پست‌های اخیر در گزارش موجود نیست." />
+            <EmptyState title="داده‌ای برای نمایش وجود ندارد" description={dataAvailable ? 'نمودار پست‌های اخیر در گزارش موجود نیست.' : 'پس از دسترسی دوباره به اینستاگرام، این نمودار با داده‌های واقعی نمایش داده می‌شود.'} />
           )}
         </Card>
         <Card className="min-w-0 p-5 sm:p-6">
@@ -339,11 +338,10 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
               </ul>
             </>
           ) : (
-            <EmptyState title="داده‌ای برای نمایش وجود ندارد" description="ترکیب فرمت محتوا در گزارش موجود نیست." />
+            <EmptyState title="داده‌ای برای نمایش وجود ندارد" description={dataAvailable ? 'ترکیب فرمت محتوا در گزارش موجود نیست.' : 'ترکیب فرمت پس از دریافت پست‌های واقعی قابل محاسبه است.'} />
           )}
         </Card>
       </div>
-      </>}
 
       {/* Content summary */}
       <Card className="mt-8 p-5 sm:p-6">
@@ -365,11 +363,11 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
             ))}
           </div>
         )}
-        {dataAvailable && <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 border-t border-slate-200 pt-4 text-sm text-slate-600">
-          <span>میانگین طول کپشن: <b className="text-[#0f172a]">{formatNumber(contentStats.avg_caption_length)}</b></span>
-          <span>نسبت دعوت به اقدام: <b className="text-[#0f172a]">{formatNumber(contentStats.cta_ratio)}٪</b></span>
-          <span>میانگین هشتگ: <b className="text-[#0f172a]">{formatNumber(contentStats.avg_hashtags)}</b></span>
-        </div>}
+        <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 border-t border-slate-200 pt-4 text-sm text-slate-600">
+          <span>میانگین طول کپشن: <b className="text-[#0f172a]">{dataAvailable ? formatNumber(contentStats.avg_caption_length) : '—'}</b></span>
+          <span>نسبت دعوت به اقدام: <b className="text-[#0f172a]">{dataAvailable ? `${formatNumber(contentStats.cta_ratio)}٪` : '—'}</b></span>
+          <span>میانگین هشتگ: <b className="text-[#0f172a]">{dataAvailable ? formatNumber(contentStats.avg_hashtags) : '—'}</b></span>
+        </div>
       </Card>
 
       {/* Strengths & weaknesses */}
@@ -403,7 +401,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-black text-[#0f172a]">پیشنهادهای تولید محتوا</h2>
-            <p className="mt-1 text-sm text-slate-600">{dataAvailable ? 'ایده‌هایی متناسب با حال‌وهوای پیجت' : 'ایده‌های عمومی تا زمان دسترسی به اطلاعات پیج'}</p>
+            <p className="mt-1 text-sm text-slate-600">ایده‌هایی متناسب با حال‌وهوای پیجت</p>
           </div>
           <span className="inline-flex max-w-full items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-bold leading-6 text-teal-900">
             <CalendarClock size={17} className="shrink-0" /> بهترین زمان انتشار: {insights.best_posting_time || metrics.best_posting_time || '—'}
