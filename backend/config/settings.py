@@ -30,13 +30,17 @@ SECRET_KEY = 'django-insecure-my@h1o2(wwu)ok$+q8dz^w6dbmnq0o)vbq_rfj4h_tc9n(9xvv
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ["*"]
 
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:3000",
+]
+
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^https://.*\.vercel\.app$",
 ]
 
 INSTAGRAM_USERNAME = os.environ.get("INSTAGRAM_USERNAME", "amin.devv")
@@ -104,6 +108,9 @@ DATABASES = {
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
+
+if os.environ.get("VERCEL") and not os.environ.get("DATABASE_URL"):
+    DATABASES['default']['NAME'] = '/tmp/db.sqlite3'
 
 
 # Password validation

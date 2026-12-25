@@ -37,28 +37,21 @@ class AnalyzePageView(APIView):
 
         data_error = ""
         try:
-            page = get_instagram_page_data(target, force_refresh=True)
+            page = get_instagram_page_data(target, force_refresh=force_refresh)
             analysis_page = page
         except CollectorError as err:
             data_error = str(err)
             username = extract_username(target)
-            # Persist an empty current snapshot so an older profile cannot leak into
-            # this failed live request or appear as the result of this analysis.
-            page, _ = InstagramPage.objects.update_or_create(
-                username=username,
-                defaults={
-                    "full_name": "",
-                    "bio": "",
-                    "profile_pic_url": "",
-                    "followers_count": 0,
-                    "following_count": 0,
-                    "posts_count": 0,
-                    "is_verified": False,
-                    "posts_snapshot": [],
-                    "data_source": "unavailable",
-                    "identity_verified": False,
-                },
-            )
+            # Keep any previously stored healthy profile intact; only create a
+            # placeholder when no record exists yet.
+            page = InstagramPage.objects.filter(username=username).first()
+            if page is None:
+                page = InstagramPage.objects.create(
+                    username=username,
+                    data_source="unavailable",
+                )
+            # Use a blank in-memory page for this failed request's report so old
+            # statistics never leak into it.
             analysis_page = InstagramPage(
                 pk=page.pk,
                 username=username,

@@ -1,3 +1,4 @@
+import os
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
@@ -5,8 +6,10 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory
 
+from analyzer.models import InstagramPage
 from analyzer.services.instagram_collector import (
 	CollectorError,
+	_fetch_via_web_api,
 	extract_username,
 	get_instagram_page_data,
 )
@@ -79,6 +82,64 @@ class InstagramCollectorTests(SimpleTestCase):
 
 		fetch_via_web_api.assert_called_once()
 		update_or_create.assert_called_once()
+
+	@patch("analyzer.services.instagram_collector.InstagramPage.objects.update_or_create")
+	@patch("analyzer.services.instagram_collector.InstagramPage.objects.filter")
+	@patch("analyzer.services.instagram_collector._fetch_live_with_instaloader")
+	@patch("analyzer.services.instagram_collector._fetch_via_web_api")
+	def test_uses_fresh_verified_live_cache_when_not_forced(
+		self,
+		fetch_via_web_api,
+		fetch_live_with_instaloader,
+		filter_pages,
+		update_or_create,
+	):
+		cached_page = SimpleNamespace(
+			username="requested_creator",
+			identity_verified=True,
+			data_source="live",
+			posts_snapshot=[{"caption": "cached"}],
+			last_fetched_at=timezone.now(),
+		)
+		filter_pages.return_value.first.return_value = cached_page
+
+		result = get_instagram_page_data("requested_creator", force_refresh=False)
+
+		self.assertIs(result, cached_page)
+		fetch_via_web_api.assert_not_called()
+		fetch_live_with_instaloader.assert_not_called()
+		update_or_create.assert_not_called()
+
+	@patch("analyzer.services.instagram_collector.requests.get")
+	def test_web_api_sends_csrf_header_and_proxy(self, mock_get):
+		response = Mock(status_code=200)
+		response.json.return_value = {
+			"data": {
+				"user": {
+					"username": "creator",
+					"edge_owner_to_timeline_media": {},
+				}
+			}
+		}
+		mock_get.return_value = response
+
+		with patch.dict(
+			os.environ,
+			{
+				"INSTAGRAM_SESSIONID": "session",
+				"INSTAGRAM_CSRFTOKEN": "csrf-token",
+				"INSTAGRAM_PROXY": "http://proxy:8080",
+			},
+			clear=False,
+		):
+			_fetch_via_web_api("creator")
+
+		kwargs = mock_get.call_args.kwargs
+		self.assertEqual(kwargs["headers"]["X-CSRFToken"], "csrf-token")
+		self.assertEqual(
+			kwargs["proxies"],
+			{"http": "http://proxy:8080", "https": "http://proxy:8080"},
+		)
 
 
 class NicheDetectionTests(SimpleTestCase):
@@ -159,3 +220,51 @@ class UnavailableProfileReportTests(TestCase):
 		self.assertFalse(response.data["metrics_data"]["data_available"])
 		self.assertIn("429", response.data["insights_data"]["data_warning"])
 		self.assertEqual(response.data["page"]["followers_count"], 0)
+
+	@patch("analyzer.views.analyze_with_ai_or_fallback")
+	@patch("analyzer.views.get_instagram_page_data")
+	def test_collector_error_preserves_existing_page(
+		self,
+		get_instagram_page_data,
+		analyze_with_ai,
+	):
+		existing_page = InstagramPage.objects.create(
+			username="amin.devv",
+			full_name="Amin",
+			followers_count=1234,
+			posts_snapshot=[{"caption": "old healthy post"}],
+			data_source="live",
+			identity_verified=True,
+		)
+		get_instagram_page_data.side_effect = CollectorError("429 rate limited")
+		analyze_with_ai.return_value = (
+			{
+				"tone_summary": "اطلاعات زنده در دسترس نیست.",
+				"strengths": [],
+				"weaknesses": [],
+				"content_ideas": [],
+			},
+			"ai",
+			"test-model",
+		)
+		request = APIRequestFactory().post(
+			"/api/analyze/",
+			{"target": "amin.devv"},
+			format="json",
+		)
+
+		response = AnalyzePageView.as_view()(request)
+
+		existing_page.refresh_from_db()
+		self.assertEqual(response.status_code, 201)
+		self.assertFalse(response.data["metrics_data"]["data_available"])
+		self.assertEqual(response.data["page"]["followers_count"], 0)
+		self.assertEqual(existing_page.full_name, "Amin")
+		self.assertEqual(existing_page.followers_count, 1234)
+		self.assertEqual(existing_page.posts_snapshot, [{"caption": "old healthy post"}])
+		self.assertEqual(existing_page.data_source, "live")
+		self.assertTrue(existing_page.identity_verified)
+		self.assertEqual(
+			InstagramPage.objects.filter(username="amin.devv").count(),
+			1,
+		)

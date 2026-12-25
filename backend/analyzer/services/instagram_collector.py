@@ -1,7 +1,7 @@
 import os
 import re
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from urllib.parse import urlparse
 
@@ -156,6 +156,13 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
         "sec-fetch-mode": "cors",
         "sec-fetch-site": "same-origin",
     }
+    if cookies.get("csrftoken"):
+        headers["X-CSRFToken"] = cookies["csrftoken"]
+
+    proxy = _env_value("INSTAGRAM_PROXY")
+    request_kwargs = {}
+    if proxy:
+        request_kwargs["proxies"] = {"http": proxy, "https": proxy}
 
     try:
         resp = requests.get(
@@ -164,6 +171,7 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
             headers=headers,
             cookies=cookies,
             timeout=15,
+            **request_kwargs,
         )
     except requests.RequestException as exc:
         raise CollectorError(f"خطا در اتصال به اینستاگرام: {exc}") from exc
@@ -370,11 +378,23 @@ def _fetch_live_with_instaloader(username: str, max_posts: int = 12) -> dict:
     }
 
 
-def get_instagram_page_data(raw_target: str, force_refresh: bool = True) -> InstagramPage:
+def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> InstagramPage:
     """
-    دریافت تازهٔ اطلاعات پیج در هر درخواست؛ دادهٔ قبلی برای تحلیل مجدد استفاده نمی‌شود.
+    دریافت اطلاعات پیج؛ در صورت وجود کش معتبر و force_refresh=False از همان استفاده می‌شود.
     """
     username = extract_username(raw_target)
+
+    if not force_refresh:
+        cached = InstagramPage.objects.filter(username=username).first()
+        if (
+            cached is not None
+            and cached.identity_verified
+            and cached.data_source == "live"
+            and cached.posts_snapshot
+            and cached.last_fetched_at is not None
+            and timezone.now() - cached.last_fetched_at < timedelta(hours=6)
+        ):
+            return cached
 
     # لایه ۲: دریافت زنده از اینستاگرام (ابتدا API وب، سپس Instaloader به‌عنوان پشتیبان)
     fetched_data = None
