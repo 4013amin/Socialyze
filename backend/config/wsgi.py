@@ -15,4 +15,9 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
 application = get_wsgi_application()
 
+if os.environ.get("VERCEL"):
+    from django.core.management import call_command
+
+    call_command("migrate", verbosity=0, interactive=False)
+
 app = application
