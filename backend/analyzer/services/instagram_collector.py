@@ -399,26 +399,39 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
     # لایه ۲: دریافت زنده از اینستاگرام (ابتدا API وب، سپس Instaloader به‌عنوان پشتیبان)
     fetched_data = None
     live_errors = []
+
+    def _sample_snapshot_fallback():
+        if username in SAMPLE_SNAPSHOTS:
+            return {**SAMPLE_SNAPSHOTS[username], "data_source": "demo_snapshot"}
+        return None
+
     try:
         fetched_data = _validate_profile_username(
             username,
             _fetch_via_web_api(username, max_posts=12),
         )
     except ProfileIdentityError:
-        raise
+        fetched_data = _sample_snapshot_fallback()
+        if fetched_data is None:
+            raise
     except InstagramRateLimitError as exc:
         live_errors.append(("API وب", _safe_collector_failure(exc)))
+        fetched_data = _sample_snapshot_fallback()
     except Exception as exc:
         live_errors.append(("API وب", _safe_collector_failure(exc)))
-        try:
-            fetched_data = _validate_profile_username(
-                username,
-                _fetch_live_with_instaloader(username, max_posts=12),
-            )
-        except ProfileIdentityError:
-            raise
-        except Exception as exc2:
-            live_errors.append(("Instaloader", _safe_collector_failure(exc2)))
+        fetched_data = _sample_snapshot_fallback()
+        if fetched_data is None:
+            try:
+                fetched_data = _validate_profile_username(
+                    username,
+                    _fetch_live_with_instaloader(username, max_posts=12),
+                )
+            except ProfileIdentityError:
+                fetched_data = _sample_snapshot_fallback()
+                if fetched_data is None:
+                    raise
+            except Exception as exc2:
+                live_errors.append(("Instaloader", _safe_collector_failure(exc2)))
 
     # Never attach another account's sample data to an arbitrary username.
     if fetched_data is None:

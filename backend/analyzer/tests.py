@@ -9,6 +9,7 @@ from rest_framework.test import APIRequestFactory
 from analyzer.models import InstagramPage
 from analyzer.services.instagram_collector import (
 	CollectorError,
+	InstagramRateLimitError,
 	_fetch_via_web_api,
 	extract_username,
 	get_instagram_page_data,
@@ -109,6 +110,28 @@ class InstagramCollectorTests(SimpleTestCase):
 		fetch_via_web_api.assert_not_called()
 		fetch_live_with_instaloader.assert_not_called()
 		update_or_create.assert_not_called()
+
+	@patch("analyzer.services.instagram_collector.InstagramPage.objects.update_or_create")
+	@patch("analyzer.services.instagram_collector.InstagramPage.objects.filter")
+	@patch("analyzer.services.instagram_collector._fetch_live_with_instaloader")
+	@patch("analyzer.services.instagram_collector._fetch_via_web_api")
+	def test_uses_sample_snapshot_immediately_when_live_is_rate_limited(
+		self,
+		fetch_via_web_api,
+		fetch_live_with_instaloader,
+		filter_pages,
+		update_or_create,
+	):
+		filter_pages.return_value.first.return_value = None
+		fetch_via_web_api.side_effect = InstagramRateLimitError("429")
+		update_or_create.return_value = (SimpleNamespace(username="zoomit"), True)
+
+		get_instagram_page_data("zoomit", force_refresh=True)
+
+		fetch_live_with_instaloader.assert_not_called()
+		defaults = update_or_create.call_args.kwargs["defaults"]
+		self.assertEqual(defaults["data_source"], "demo_snapshot")
+		self.assertTrue(defaults["posts_snapshot"])
 
 	@patch("analyzer.services.instagram_collector.requests.get")
 	def test_web_api_sends_csrf_header_and_proxy(self, mock_get):
