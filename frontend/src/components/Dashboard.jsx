@@ -100,7 +100,7 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
   const dataAvailable = metrics.data_available !== false && page.data_source !== 'unavailable'
 
   async function copyIdea(idea, index) {
-    const text = `${idea.title}\n${idea.hook}\n${idea.description}\n${(idea.hashtags || []).join(' ')}`
+    const text = `${idea.title}\n${idea.hook}\n${idea.description}\n${(Array.isArray(idea.hashtags) ? idea.hashtags : []).join(' ')}`
     try {
       await navigator.clipboard.writeText(text)
       setCopied(index)
@@ -434,9 +434,9 @@ export default function Dashboard({ report, onBack, onReanalyze }) {
                   <p className="mt-1 font-semibold leading-6 text-slate-700">{idea.hook}</p>
                 </div>
                 <p className="mt-3 leading-7 text-slate-600">{idea.description}</p>
-                {!!idea.hashtags?.length && (
+                {!!(Array.isArray(idea.hashtags) && idea.hashtags.length) && (
                   <div className="mt-4 flex flex-wrap gap-1.5">
-                    {idea.hashtags.map((tag) => (
+                    {(Array.isArray(idea.hashtags) ? idea.hashtags : []).map((tag) => (
                       <span key={tag} dir="ltr" className="text-xs text-slate-600">
                         {tag.startsWith('#') ? tag : `#${tag}`}
                       </span>
