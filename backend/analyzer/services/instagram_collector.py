@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from pathlib import Path
@@ -5,6 +6,7 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from urllib.parse import urlparse
 
+import httpx2
 import requests
 import instaloader
 from django.conf import settings
@@ -139,6 +141,40 @@ def _session_cookies() -> dict:
     return cookies
 
 
+def _post_from_node(node: dict) -> dict:
+    """تبدیل گرهٔ پست اینستاگرام به ساختار یکسان پست‌های پروژه"""
+    typename = node.get("__typename", "")
+    if typename == "GraphSidecar":
+        post_type = "carousel"
+    elif typename in ("GraphVideo", "GraphReel") or node.get("is_video"):
+        post_type = "reel"
+    else:
+        post_type = "image"
+
+    caption_text = ""
+    caption_edges = (node.get("edge_media_to_caption") or {}).get("edges") or []
+    if caption_edges:
+        caption_text = caption_edges[0].get("node", {}).get("text", "") or ""
+    caption_text = _normalize_utf8_text(caption_text)
+
+    taken_at = node.get("taken_at_timestamp")
+    timestamp = (
+        datetime.fromtimestamp(int(taken_at), tz=dt_timezone.utc).isoformat()
+        if taken_at
+        else ""
+    )
+
+    return {
+        "shortcode": node.get("shortcode", ""),
+        "type": post_type,
+        "likes": max(0, int((node.get("edge_liked_by") or {}).get("count") or node.get("edge_media_preview_like", {}).get("count") or 0)),
+        "comments": max(0, int((node.get("edge_media_to_comment") or {}).get("count") or 0)),
+        "caption": caption_text,
+        "hashtags": _extract_hashtags(caption_text),
+        "timestamp": timestamp,
+    }
+
+
 def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
     """
     دریافت پروفایل + پست‌های اخیر از endpoint داخلی وب اینستاگرام.
@@ -160,20 +196,19 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
         headers["X-CSRFToken"] = cookies["csrftoken"]
 
     proxy = _env_value("INSTAGRAM_PROXY")
-    request_kwargs = {}
+    client_kwargs = {"http2": True, "timeout": 15, "follow_redirects": False}
     if proxy:
-        request_kwargs["proxies"] = {"http": proxy, "https": proxy}
+        client_kwargs["proxy"] = proxy
 
     try:
-        resp = requests.get(
-            "https://www.instagram.com/api/v1/users/web_profile_info/",
-            params={"username": username},
-            headers=headers,
-            cookies=cookies,
-            timeout=15,
-            **request_kwargs,
-        )
-    except requests.RequestException as exc:
+        with httpx2.Client(**client_kwargs) as client:
+            resp = client.get(
+                "https://www.instagram.com/api/v1/users/web_profile_info/",
+                params={"username": username},
+                headers=headers,
+                cookies=cookies,
+            )
+    except httpx2.HTTPError as exc:
         raise CollectorError(f"خطا در اتصال به اینستاگرام: {exc}") from exc
 
     if resp.status_code == 429:
@@ -182,6 +217,11 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
             "درخواست دیگری ارسال نشد؛ کمی صبر کنید و بعد با نشست ورود معتبر دوباره تلاش کنید."
         )
     if resp.status_code == 404:
+        if "not-logged-in" in resp.text:
+            raise InstagramRateLimitError(
+                "اینستاگرام دسترسی به API وب را برای این نشست یا IP موقتاً محدود کرده است. "
+                "کمی صبر کنید، نشست ورود معتبر بگذارید یا از یک IP/پروکسی دیگر استفاده کنید."
+            )
         raise CollectorError(f"پیج @{username} پیدا نشد.")
     if resp.status_code != 200:
         raise CollectorError(
@@ -202,39 +242,7 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
     media_edge = user.get("edge_owner_to_timeline_media") or {}
     edges = (media_edge.get("edges") or [])[:max_posts]
 
-    posts_data = []
-    for edge in edges:
-        node = edge.get("node") or {}
-        typename = node.get("__typename", "")
-        if typename == "GraphSidecar":
-            post_type = "carousel"
-        elif typename in ("GraphVideo", "GraphReel") or node.get("is_video"):
-            post_type = "reel"
-        else:
-            post_type = "image"
-
-        caption_text = ""
-        caption_edges = (node.get("edge_media_to_caption") or {}).get("edges") or []
-        if caption_edges:
-            caption_text = caption_edges[0].get("node", {}).get("text", "") or ""
-        caption_text = _normalize_utf8_text(caption_text)
-
-        taken_at = node.get("taken_at_timestamp")
-        timestamp = (
-            datetime.fromtimestamp(int(taken_at), tz=dt_timezone.utc).isoformat()
-            if taken_at
-            else ""
-        )
-
-        posts_data.append({
-            "shortcode": node.get("shortcode", ""),
-            "type": post_type,
-            "likes": max(0, int((node.get("edge_liked_by") or {}).get("count") or node.get("edge_media_preview_like", {}).get("count") or 0)),
-            "comments": max(0, int((node.get("edge_media_to_comment") or {}).get("count") or 0)),
-            "caption": caption_text,
-            "hashtags": _extract_hashtags(caption_text),
-            "timestamp": timestamp,
-        })
+    posts_data = [_post_from_node(edge.get("node") or {}) for edge in edges]
 
     return {
         "username": (user.get("username") or username).lower(),
@@ -245,6 +253,84 @@ def _fetch_via_web_api(username: str, max_posts: int = 12) -> dict:
         "following_count": int((user.get("edge_follow") or {}).get("count") or 0),
         "posts_count": int((user.get("edge_owner_to_timeline_media") or {}).get("count") or 0),
         "is_verified": bool(user.get("is_verified")),
+        "posts": posts_data,
+        "data_source": "live",
+    }
+
+
+def _fetch_via_embed(username: str, max_posts: int = 12) -> dict:
+    """
+    دریافت اطلاعات پیج از صفحهٔ embed اینستاگرام.
+    این مسیر به‌جای API وب (که معمولاً محدود می‌شود) از HTML صفحهٔ امبد استفاده می‌کند
+    و با نشست ورود معتبر همین داده‌های پروفایل و پست‌های اخیر را برمی‌گرداند.
+    """
+    cookies = _session_cookies()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": f"https://www.instagram.com/{username}/",
+        "sec-fetch-dest": "iframe",
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-site": "same-origin",
+    }
+    proxy = _env_value("INSTAGRAM_PROXY")
+    client_kwargs = {"http2": True, "timeout": 20, "follow_redirects": False}
+    if proxy:
+        client_kwargs["proxy"] = proxy
+
+    try:
+        with httpx2.Client(**client_kwargs) as client:
+            resp = client.get(
+                f"https://www.instagram.com/{username}/embed/",
+                headers=headers,
+                cookies=cookies,
+            )
+    except httpx2.HTTPError as exc:
+        raise CollectorError(f"خطا در اتصال به اینستاگرام: {exc}") from exc
+
+    if resp.status_code == 429:
+        raise InstagramRateLimitError(
+            "اینستاگرام درخواست را محدود کرده است (429). کمی صبر کنید و دوباره تلاش کنید."
+        )
+    if resp.status_code in (301, 302, 303, 307, 308):
+        raise CollectorError(
+            "صفحهٔ embed اینستاگرام بدون نشست ورود معتبر در دسترس نیست."
+        )
+    if resp.status_code == 404:
+        raise CollectorError(f"پیج @{username} پیدا نشد.")
+    if resp.status_code != 200:
+        raise CollectorError(
+            f"اینستاگرام به درخواست embed پاسخ نداد (کد {resp.status_code})."
+        )
+
+    match = re.search(r'"contextJSON":"((?:\\.|[^"\\])*)"', resp.text)
+    if not match:
+        raise CollectorError("دادهٔ صفحهٔ embed اینستاگرام قابل خواندن نبود.")
+    try:
+        payload = json.loads(json.loads('"' + match.group(1) + '"'))
+        context = payload.get("context") or {}
+    except ValueError as exc:
+        raise CollectorError("دادهٔ صفحهٔ embed اینستاگرام قابل خواندن نبود.") from exc
+
+    if not context.get("username"):
+        raise CollectorError(f"پیج @{username} پیدا نشد.")
+
+    posts_data = [
+        _post_from_node(item.get("shortcode_media") or {})
+        for item in (context.get("graphql_media") or [])[:max_posts]
+        if item.get("shortcode_media")
+    ]
+
+    return {
+        "username": (context.get("username") or username).lower(),
+        "full_name": _normalize_utf8_text(context.get("full_name") or context.get("username") or username),
+        "bio": "",
+        "profile_pic_url": context.get("profile_pic_url") or "",
+        "followers_count": int(context.get("followers_count") or 0),
+        "following_count": 0,
+        "posts_count": int(context.get("posts_count") or 0),
+        "is_verified": bool(context.get("is_verified") or context.get("verified")),
         "posts": posts_data,
         "data_source": "live",
     }
@@ -396,7 +482,7 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
         ):
             return cached
 
-    # لایه ۲: دریافت زنده از اینستاگرام (ابتدا API وب، سپس Instaloader به‌عنوان پشتیبان)
+    # لایه ۲: دریافت زنده از اینستاگرام (API وب، سپس صفحهٔ embed و در نهایت Instaloader)
     fetched_data = None
     live_errors = []
 
@@ -405,33 +491,25 @@ def get_instagram_page_data(raw_target: str, force_refresh: bool = False) -> Ins
             return {**SAMPLE_SNAPSHOTS[username], "data_source": "demo_snapshot"}
         return None
 
-    try:
-        fetched_data = _validate_profile_username(
-            username,
-            _fetch_via_web_api(username, max_posts=12),
-        )
-    except ProfileIdentityError:
-        fetched_data = _sample_snapshot_fallback()
-        if fetched_data is None:
-            raise
-    except InstagramRateLimitError as exc:
-        live_errors.append(("API وب", _safe_collector_failure(exc)))
-        fetched_data = _sample_snapshot_fallback()
-    except Exception as exc:
-        live_errors.append(("API وب", _safe_collector_failure(exc)))
-        fetched_data = _sample_snapshot_fallback()
-        if fetched_data is None:
-            try:
-                fetched_data = _validate_profile_username(
-                    username,
-                    _fetch_live_with_instaloader(username, max_posts=12),
-                )
-            except ProfileIdentityError:
-                fetched_data = _sample_snapshot_fallback()
-                if fetched_data is None:
-                    raise
-            except Exception as exc2:
-                live_errors.append(("Instaloader", _safe_collector_failure(exc2)))
+    sources = (
+        ("API وب", lambda: _fetch_via_web_api(username, max_posts=12)),
+        ("صفحهٔ امبد", lambda: _fetch_via_embed(username, max_posts=12)),
+        ("Instaloader", lambda: _fetch_live_with_instaloader(username, max_posts=12)),
+    )
+    for source_label, fetch in sources:
+        try:
+            fetched_data = _validate_profile_username(username, fetch())
+            break
+        except ProfileIdentityError:
+            fetched_data = _sample_snapshot_fallback()
+            if fetched_data is None:
+                raise
+            break
+        except Exception as exc:
+            live_errors.append((source_label, _safe_collector_failure(exc)))
+            fetched_data = _sample_snapshot_fallback()
+            if fetched_data is not None:
+                break
 
     # Never attach another account's sample data to an arbitrary username.
     if fetched_data is None:

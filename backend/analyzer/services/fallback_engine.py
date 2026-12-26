@@ -216,6 +216,9 @@ def run_fallback_analysis(page: InstagramPage, metrics: dict, reason: str = "") 
 
     er = metrics.get("engagement_rate", 0.0)
     posts_per_week = metrics.get("posts_per_week", 0.0)
+    health_score = metrics.get("health_score", 0)
+    avg_likes = metrics.get("avg_likes", 0.0)
+    avg_comments = metrics.get("avg_comments", 0.0)
     content_stats = metrics.get("content_stats", {})
     cta_ratio = content_stats.get("cta_ratio", 0.0)
     avg_hashtags = content_stats.get("avg_hashtags", 0.0)
@@ -223,53 +226,100 @@ def run_fallback_analysis(page: InstagramPage, metrics: dict, reason: str = "") 
     top_hashtags = content_stats.get("top_hashtags", [])
     niche = metrics.get("detected_niche", "عمومی و تولید محتوا")
 
-    formats = {f["key"]: f for f in metrics.get("charts", {}).get("format_distribution", [])}
+    format_rows = [
+        row
+        for row in metrics.get("charts", {}).get("format_distribution", [])
+        if row.get("count", 0) > 0
+    ]
+    formats = {row["key"]: row for row in format_rows}
+    best_format = max(format_rows, key=lambda row: row.get("avg_engagement", 0)) if format_rows else None
+    weakest_format = (
+        min(format_rows, key=lambda row: row.get("avg_engagement", 0))
+        if len(format_rows) > 1
+        else None
+    )
     reels_pct = formats.get("reel", {}).get("percentage", 0.0)
-    reels_eng = formats.get("reel", {}).get("avg_engagement", 0.0)
     carousel_pct = formats.get("carousel", {}).get("percentage", 0.0)
+
+    posts = list(page.posts_snapshot or [])
+    sampled = len(posts)
+
+    def _score(post: dict) -> float:
+        return float(post.get("likes", 0)) + float(post.get("comments", 0)) * 2
+
+    top_post = max(posts, key=_score) if posts else None
+    weakest_post = min(posts, key=_score) if posts else None
 
     strengths = []
     weaknesses = []
 
     # --- ارزیابی نرخ تعامل ---
     if er >= 3.0:
-        strengths.append(f"نرخ تعامل بسیار خوب ({er}%) که نشان‌دهنده ارتباط قوی با مخاطبان است.")
+        strengths.append(
+            f"نرخ تعامل {er}٪ با میانگین {avg_likes} لایک و {avg_comments} کامنت روی {sampled} پست نمونه، "
+            "نشان‌دهندهٔ ارتباط خوب مخاطب با محتواست."
+        )
     elif er >= 1.5:
-        strengths.append(f"نرخ تعامل در محدوده قابل قبول ({er}%) قرار دارد.")
+        strengths.append(
+            f"نرخ تعامل {er}٪ در محدودهٔ قابل قبول است (میانگین {avg_likes} لایک و {avg_comments} کامنت)."
+        )
     else:
-        weaknesses.append(f"نرخ تعامل پایین ({er}%) است؛ نیاز به محتوای تعاملی‌تر و قلاب‌های قوی‌تر در شروع پست دارید.")
+        weaknesses.append(
+            f"نرخ تعامل {er}٪ است و پایین به نظر می‌رسد؛ محتوای تعاملی‌تر و قلاب قوی‌تر در ثانیه‌های ابتدایی می‌تواند مؤثرتر باشد."
+        )
 
     # --- ارزیابی فرمت محتوا ---
     if reels_pct >= 35:
-        strengths.append(f"استفاده هوشمندانه از ریلز ({reels_pct}% پست‌ها) برای جذب مخاطب جدید و ورود به اکسپلور.")
+        strengths.append(f"ریلز {reels_pct}٪ از {sampled} پست نمونه را تشکیل می‌دهد و قالب مناسبی برای دیده‌شدن است.")
     else:
-        weaknesses.append(f"در نمونهٔ بررسی‌شده سهم ریلز {reels_pct}% است؛ می‌توانید چند ریلز کوتاه را آزمایش و نتیجه را با قالب‌های دیگر مقایسه کنید.")
+        weaknesses.append(
+            f"سهم ریلز از نمونه {reels_pct}٪ است؛ می‌توانید چند ریلز کوتاه را آزمایش و نتیجه را با قالب‌های دیگر مقایسه کنید."
+        )
 
     if carousel_pct >= 20:
-        strengths.append("در نمونهٔ بررسی‌شده از پست‌های اسلایدی هم استفاده شده است؛ دادهٔ ذخیره در دسترس نیست تا اثر آن سنجیده شود.")
+        strengths.append(f"پست‌های اسلایدی {carousel_pct}٪ از نمونه را می‌سازند؛ برای محتوای آموزشی و ذخیره‌شدنی مفید است.")
     else:
-        weaknesses.append("سهم اسلایدی در نمونهٔ بررسی‌شده پایین است؛ یک محتوای آموزشی اسلایدی را به‌عنوان آزمایش کنار قالب‌های فعلی منتشر کنید.")
+        weaknesses.append("سهم اسلایدی در نمونه پایین است؛ یک محتوای آموزشی اسلایدی را کنار قالب‌های فعلی آزمایش کنید.")
+
+    if best_format and weakest_format and best_format["avg_engagement"] > weakest_format["avg_engagement"]:
+        strengths.append(
+            f"در نمونه، قالب «{best_format['name']}» با میانگین {best_format['avg_engagement']} تعامل در پست، "
+            f"بهتر از «{weakest_format['name']}» ({weakest_format['avg_engagement']}) عمل کرده است؛ "
+            "این نتیجه با {sampled} پست یک سرنخ قابل آزمایش است، نه یک قانون قطعی."
+        )
+    if weakest_format and best_format and weakest_format["avg_engagement"] < best_format["avg_engagement"]:
+        weaknesses.append(
+            f"قالب «{weakest_format['name']}» در نمونه کم‌بازده‌تر بوده؛ ساختار یا موضوع آن را تغییر دهید یا برای مدتی روی «{best_format['name']}» تمرکز کنید."
+        )
 
     # --- ارزیابی نظم انتشار ---
     if posts_per_week >= 3.0:
         strengths.append(f"در بازهٔ نمونه‌برداری، میانگین انتشار حدود {posts_per_week} پست در هفته بوده است.")
     else:
-        weaknesses.append(f"در بازهٔ نمونه‌برداری، میانگین انتشار حدود {posts_per_week} پست در هفته بوده است؛ برنامه‌ای پایدار انتخاب و اثر آن را طی چند هفته بسنجید.")
+        weaknesses.append(
+            f"میانگین انتشار حدود {posts_per_week} پست در هفته است؛ یک برنامهٔ پایدارتر می‌تواند به دیده‌شدن پیج کمک کند."
+        )
 
     # --- ارزیابی کپشن، CTA و هشتگ ---
     if cta_ratio >= 50:
-        strengths.append(f"استفاده مناسب از دعوت به اقدام (CTA) در {cta_ratio}% کپشن‌ها برای گرفتن کامنت.")
+        strengths.append(f"در {cta_ratio}٪ کپشن‌ها از مخاطب دعوت به اقدام شده است؛ این کار تعامل را بالا می‌برد.")
     else:
-        weaknesses.append(f"تنها در {cta_ratio}% کپشن‌ها از مخاطب سوال پرسیده شده؛ پایان هر کپشن یک سوال مشخص بپرسید.")
+        weaknesses.append(f"فقط در {cta_ratio}٪ کپشن‌ها دعوت به اقدام دیده می‌شود؛ در پایان هر کپشن یک سؤال مشخص بپرسید.")
 
     if avg_hashtags < 3:
-        weaknesses.append("تعداد هشتگ‌های استفاده‌شده کم است؛ از ۴ تا ۶ هشتگ مرتبط با موضوع پیج استفاده کنید.")
+        weaknesses.append(f"میانگین هشتگ‌ها {avg_hashtags} است؛ استفاده از ۴ تا ۶ هشتگ مرتبط می‌تواند به دسترسی بیشتر کمک کند.")
     elif avg_caption_len < 60:
-        weaknesses.append("کپشن‌ها بیش از حد کوتاه هستند؛ ارائه توضیح کامل‌تر در کپشن به سئوی اینستاگرام کمک می‌کند.")
+        weaknesses.append(f"میانگین طول کپشن‌ها {avg_caption_len} کاراکتر است؛ توضیح کامل‌تر در کپشن می‌تواند مفیدتر باشد.")
+
+    if top_post and sampled >= 3:
+        strengths.append(
+            f"پربازده‌ترین پست نمونه ({top_post.get('likes', 0)} لایک و {top_post.get('comments', 0)} کامنت) "
+            f"در قالب «{FORMAT_LABELS.get(top_post.get('type'), 'پست')}» منتشر شده است؛ الگوی آن را می‌توان در چند پست بعدی تکرار کرد."
+        )
 
     # اطمینان از پر بودن لیست‌ها
     if not strengths:
-        strengths.append(f"هویت پیج در حوزه «{niche}» مشخص است و پتانسیل بالایی برای رشد ارگانیک دارد.")
+        strengths.append(f"هویت پیج در حوزه «{niche}» مشخص است و پتانسیل رشد ارگانیک دارد.")
     if not weaknesses:
         weaknesses.append("برای حفظ روند صعودی فعلی، روی تست قلاب‌های جدید در ۳ ثانیه اول ریلز تمرکز کنید.")
 
@@ -287,21 +337,13 @@ def run_fallback_analysis(page: InstagramPage, metrics: dict, reason: str = "") 
             "hashtags": default_tags,
         })
 
-    # خلاصه وضعیت: فرمت پیشنهادی همان فرمت با بالاترین تعامل میانگین واقعی است
-    present_formats = [
-        (key, fmt) for key, fmt in formats.items() if fmt.get("count", 0) > 0
-    ]
-    if present_formats:
-        best_fmt_key, best_fmt_info = max(
-            present_formats, key=lambda item: item[1].get("avg_engagement", 0)
-        )
-        best_fmt = FORMAT_LABELS.get(best_fmt_key, best_fmt_key)
-    else:
-        best_fmt = "ریلز"
+    best_fmt = best_format["name"] if best_format else "ریلز"
     tone_summary = (
-        f"پیج در حوزه «{niche}» فعالیت می‌کند و امتیاز سلامت آن {metrics.get('health_score', 0)} از ۱۰۰ است. "
-        f"در میان قالب‌های نمونه‌برداری‌شده، «{best_fmt}» میانگین تعامل بیشتری داشته است؛ این نتیجه به‌تنهایی تضمین‌کنندهٔ عملکرد آینده نیست. "
-        f"(تحلیل‌شده توسط موتور هوشمند داخلی بدون مصرف توکن)"
+        f"پیج @{page.username} در حوزه «{niche}» با {page.followers_count} فالوور و {page.posts_count} پست فعالیت می‌کند. "
+        f"روی {sampled} پست اخیر، نرخ تعامل {er}٪ (میانگین {avg_likes} لایک و {avg_comments} کامنت) و آهنگ انتشار {posts_per_week} پست در هفته محاسبه شد "
+        f"و امتیاز سلامت از ۱۰۰ برابر {health_score} است. «{best_fmt}» بیشترین تعامل را در این نمونه داشته و "
+        f"بهترین زمان پیشنهادی انتشار «{metrics.get('best_posting_time', '۱۸ تا ۲۱')}» است. "
+        "این تحلیل بر پایهٔ نمونهٔ پست‌های اخیر و موتور قواعد داخلی تهیه شده است و تضمین‌کنندهٔ نتیجهٔ آینده نیست."
     )
 
     return {
@@ -310,5 +352,7 @@ def run_fallback_analysis(page: InstagramPage, metrics: dict, reason: str = "") 
         "weaknesses": weaknesses[:4],
         "content_ideas": content_ideas,
         "best_posting_time": metrics.get("best_posting_time", "۱۸ تا ۲۱"),
+        "analysis_basis": "metrics_snapshot",
+        "confidence": "high" if sampled >= 8 else ("medium" if sampled >= 4 else "low"),
         "fallback_reason": reason or "موتور پشتیبان داخلی فعال است.",
     }

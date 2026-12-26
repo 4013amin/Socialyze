@@ -11,6 +11,7 @@ from analyzer.services.instagram_collector import (
 	CollectorError,
 	InstagramRateLimitError,
 	_fetch_via_web_api,
+	_fetch_via_embed,
 	extract_username,
 	get_instagram_page_data,
 )
@@ -133,8 +134,8 @@ class InstagramCollectorTests(SimpleTestCase):
 		self.assertEqual(defaults["data_source"], "demo_snapshot")
 		self.assertTrue(defaults["posts_snapshot"])
 
-	@patch("analyzer.services.instagram_collector.requests.get")
-	def test_web_api_sends_csrf_header_and_proxy(self, mock_get):
+	@patch("analyzer.services.instagram_collector.httpx2.Client")
+	def test_web_api_sends_csrf_header_and_proxy(self, mock_client_cls):
 		response = Mock(status_code=200)
 		response.json.return_value = {
 			"data": {
@@ -144,7 +145,8 @@ class InstagramCollectorTests(SimpleTestCase):
 				}
 			}
 		}
-		mock_get.return_value = response
+		client = mock_client_cls.return_value.__enter__.return_value
+		client.get.return_value = response
 
 		with patch.dict(
 			os.environ,
@@ -157,12 +159,49 @@ class InstagramCollectorTests(SimpleTestCase):
 		):
 			_fetch_via_web_api("creator")
 
-		kwargs = mock_get.call_args.kwargs
+		self.assertEqual(mock_client_cls.call_args.kwargs["proxy"], "http://proxy:8080")
+		self.assertTrue(mock_client_cls.call_args.kwargs["http2"])
+		kwargs = client.get.call_args.kwargs
 		self.assertEqual(kwargs["headers"]["X-CSRFToken"], "csrf-token")
-		self.assertEqual(
-			kwargs["proxies"],
-			{"http": "http://proxy:8080", "https": "http://proxy:8080"},
-		)
+
+	@patch("analyzer.services.instagram_collector.httpx2.Client")
+	def test_embed_fetch_parses_profile_and_recent_posts(self, mock_client_cls):
+		import json
+
+		context = {
+			"username": "creator",
+			"full_name": "Creator Name",
+			"is_verified": True,
+			"followers_count": 1200,
+			"posts_count": 25,
+			"graphql_media": [
+				{
+					"shortcode_media": {
+						"__typename": "GraphVideo",
+						"shortcode": "abc123",
+						"is_video": True,
+						"edge_liked_by": {"count": 42},
+						"edge_media_to_comment": {"count": 5},
+						"edge_media_to_caption": {"edges": [{"node": {"text": "تست #هوش_مصنوعی"}}]},
+						"taken_at_timestamp": 1735000000,
+					}
+				}
+			],
+		}
+		response = Mock(status_code=200)
+		response.text = '"contextJSON":' + json.dumps(json.dumps({"context": context}))
+		client = mock_client_cls.return_value.__enter__.return_value
+		client.get.return_value = response
+
+		data = _fetch_via_embed("creator")
+
+		self.assertEqual(data["username"], "creator")
+		self.assertEqual(data["followers_count"], 1200)
+		self.assertTrue(data["is_verified"])
+		self.assertEqual(len(data["posts"]), 1)
+		self.assertEqual(data["posts"][0]["type"], "reel")
+		self.assertEqual(data["posts"][0]["likes"], 42)
+		self.assertEqual(data["posts"][0]["hashtags"], ["هوش_مصنوعی"])
 
 
 class NicheDetectionTests(SimpleTestCase):
